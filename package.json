@@ -1,0 +1,60 @@
+{
+  "name": "mobipart",
+  "version": "1.1.5",
+  "main": "index.ts",
+  "dependencies": {
+    "@expo/metro-runtime": "~57.0.16",
+    "@expo/ngrok": "^4.1.0",
+    "@react-native-async-storage/async-storage": "^2.2.0",
+    "@supabase/supabase-js": "2.117.2",
+    "expo": "~57.0.24",
+    "expo-camera": "~57.0.5",
+    "expo-contacts": "~57.0.6",
+    "expo-crypto": "~57.0.3",
+    "expo-file-system": "~57.0.7",
+    "expo-image-manipulator": "~57.0.19",
+    "expo-image-picker": "~57.0.19",
+    "expo-notifications": "~57.0.20",
+    "expo-print": "~57.0.2",
+    "expo-secure-store": "~57.0.4",
+    "expo-sharing": "~57.0.21",
+    "expo-sqlite": "~57.0.3",
+    "expo-status-bar": "~57.0.1",
+    "expo-system-ui": "~57.0.4",
+    "expo-video": "~57.0.5",
+    "react": "19.2.3",
+    "react-dom": "19.2.3",
+    "react-native": "0.86.3",
+    "react-native-safe-area-context": "~5.7.0",
+    "react-native-svg": "15.15.4",
+    "react-native-url-polyfill": "^4.0.0",
+    "react-native-web": "^0.21.2"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.2",
+    "@types/react": "~19.2.2",
+    "electron": "44.5.1",
+    "electron-builder": "26.15.3",
+    "typescript": "~6.0.3"
+  },
+  "scripts": {
+    "start": "expo start",
+    "android": "expo run:android",
+    "ios": "expo run:ios",
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test tests/domain.test.ts tests/debtOperations.test.ts tests/saleReturns.test.ts tests/catalogCategories.test.ts tests/repository.test.cjs tests/staff.test.cjs tests/login.test.cjs tests/photoCache.test.cjs tests/lineDiscounts.test.ts tests/salesChart.test.ts tests/localBackup.test.cjs",
+    "bundle:android": "expo export --platform android",
+    "dev:android": "expo run:android",
+    "build:apk": "bash scripts/build-apk.sh",
+    "bundle:web": "expo export --platform web --output-dir dist-web",
+    "build:windows": "npm run bundle:web && electron-builder --config desktop/build.cjs --win portable --x64",
+    "desktop": "electron desktop",
+    "desktop:smoke": "electron desktop --smoke-test"
+  },
+  "private": true,
+  "overrides": {
+    "xcode": {
+      "uuid": "11.1.1"
+    }
+  }
+}

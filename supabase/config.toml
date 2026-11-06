@@ -1,0 +1,11 @@
+project_id = "mobipart"
+
+[functions.store-login]
+verify_jwt = false
+
+# Functions authenticate the current user or the schedule key in their body.
+[functions.store-staff]
+verify_jwt = false
+
+[functions.store-reminders]
+verify_jwt = false

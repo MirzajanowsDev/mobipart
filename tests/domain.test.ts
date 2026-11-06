@@ -1,0 +1,394 @@
+import { test } from 'node:test';
+import { strict as a } from 'node:assert';
+import { apply, discountAmount, empty, money, movementDisplayTitle, periodStart, totals, storeReport, sample } from '../src/domain.ts';
+import { saleReceipt, receiptHTML, thermalReceiptHTML, hasSaleDocument } from '../src/receipt.ts';
+import { catalogHTML, selectCatalogProducts } from '../src/catalog.ts';
+import {activityValue,activityActor} from '../src/activity.ts';
+const at='2026-09-20T10:00:00Z';
+
+test('артикул хранится отдельно от штрихкода и сохраняется при старом формате редактирования',()=>{
+ const product={id:'article-product',name:'Товар',code:'2000000008073',article:'  HWB-06431  ',category:'Прочее',price:125000,cost:72000,stock:2,minimum:3};
+ const created=apply(empty(),{type:'product',product},'article-create',at);
+ a.equal(created.products[0].article,'HWB-06431');a.equal(created.products[0].code,'2000000008073');
+ const {article,...legacyProduct}=created.products[0];
+ const edited=apply(created,{type:'productUpdate',product:{...legacyProduct,name:'Новое имя'}},'article-legacy-edit',at);
+ a.equal(edited.products[0].article,'HWB-06431');
+ const cleared=apply(edited,{type:'productUpdate',product:{...edited.products[0],article:''}},'article-clear',at);
+ a.equal(cleared.products[0].article,'');
+ a.throws(()=>apply(empty(),{type:'product',product:{...product,article:'x'.repeat(101)}},'article-invalid',at),/Артикул/);
+});
+
+test('название магазина меняется без потери данных и защищено от устаревших изменений',()=>{
+ const original=empty();const changed=apply(original,{type:'storeName',name:'  Маркет Абдуллох  ',expected:original.name},'name',at);
+ a.equal(changed.name,'Маркет Абдуллох');a.equal(original.name,'Mobipart');a.deepEqual(changed.products,original.products);
+ a.throws(()=>apply(changed,{type:'storeName',name:'Другой',expected:original.name},'name2',at));
+ a.throws(()=>apply(changed,{type:'storeName',name:'   ',expected:changed.name},'name3',at));
+});
+
+test('стоимость остатков по двум ценам не зависит от отчётного периода',()=>{
+ const s=fixture();s.products.push({...s.products[0],id:'archived',archived:true,stock:999});
+ const week=storeReport(s,'2026-10-04','2026-10-10'),month=storeReport(s,'2026-10-01','2026-10-10');
+ a.equal(week.stockCost,800000);a.equal(week.stockValue,2000000);
+ a.equal(month.stockCost,week.stockCost);a.equal(month.stockValue,week.stockValue);
+ a.equal(storeReport(empty()).stockCost,0);
+});
+
+test('расход вычитается по своей дате, редактирование переносит период и сохраняет историю',()=>{
+ let s=apply(fixture(),{type:'sale',lines:[{productId:'p',qty:1}],paid:1000000,contactId:'',due:''},'sale','2026-10-05T10:00:00Z');
+ s=apply(s,{type:'expense',amount:10000,category:'Доставка',note:'Курьер',date:'2026-10-05'},'expense','2026-10-10T10:00:00Z');
+ const week=storeReport(s,'2026-10-04','2026-10-10');
+ a.equal(week.expenses,10000);a.equal(week.netProfit,week.grossProfit-10000);
+ const original=s.movements.find(m=>m.id==='expense')!;
+ const edit={type:'expenseUpdate' as const,expenseId:'expense',expectedMovement:original,amount:20000,category:'Аренда',note:'Октябрь',date:'2026-10-02'};
+ s=apply(s,edit,'edit','2026-10-10T11:00:00Z');
+ a.equal(storeReport(s,'2026-10-04','2026-10-10').expenses,0);
+ a.equal(storeReport(s,'2026-10-01','2026-10-10').expenses,20000);
+ const changed=s.movements.find(m=>m.id==='expense')!;
+ a.equal(changed.cash,-20000);a.equal(changed.title,'Октябрь');
+ a.deepEqual(changed.expenseHistory,[{changedAt:'2026-10-10T11:00:00Z',at:original.at,amount:10000,category:'Доставка',note:'Курьер'}]);
+ a.equal(apply(s,edit,'edit',at),s);
+ a.throws(()=>apply(s,edit,'stale',at),/изменилась/);
+ a.throws(()=>apply(s,{...edit,expectedMovement:changed,date:'2026-02-30'},'bad-date',at),/Дата/);
+ a.throws(()=>apply(s,{...edit,expectedMovement:changed,amount:0},'bad-amount',at));
+});
+
+test('шестой показатель: текущий остаток по продажным ценам, без корзины и зависимости от периода',()=>{
+ let s=apply(empty(),{type:'product',product:{id:'p',name:'Товар',code:'',category:'Тест',price:1500,cost:500,stock:3,minimum:0}},'p',at);
+ a.equal(storeReport(s,'2099-01-01').stockValue,4500);
+ s=apply(s,{type:'sale',lines:[{productId:'p',qty:1}],paid:1500,contactId:'',due:''},'sale',at);
+ a.equal(storeReport(s).stockValue,3000);
+ s=apply(s,{type:'productUpdate',product:{...s.products[0],price:2000}},'price',at);
+ a.equal(storeReport(s).stockValue,4000);
+ s=apply(s,{type:'productArchive',productId:'p',archived:true},'archive',at);
+ a.equal(storeReport(s).stockValue,0);a.equal(storeReport(empty()).stockValue,0);
+});
+
+test('история показывает суммы, понятные статусы и логин автора',()=>{
+ a.equal(activityValue('Оптовая цена',1500),'15 сом');
+ a.equal(activityValue('Вид долга','receivable'),'Нам должны');
+ a.equal(activityValue('Вид долга','payable'),'Мы должны');
+ a.equal(activityValue('Напоминание',true),'Приостановлено');
+ a.equal(activityValue('Напоминание',false),'Включено');
+ a.equal(activityValue('Статус',true),'В корзине');
+ a.equal(activityValue('Сумма',null),'—');
+ a.equal(activityActor('seller.login'),'seller.login');
+ a.equal(activityActor('old@example.test'),'old');
+ a.equal(activityActor(''),'Пользователь');
+});
+
+test('черновики обоих видов не изменяют склад, деньги и долги и удаляются отдельно',()=>{
+ for(const kind of ['payment','receipt'] as const){const base=empty(),s=apply(base,{type:'draftSave',kind,values:{paid:'10'},cart:{p:1}},'draft',at);
+  a.deepEqual(totals(s),totals(base));a.deepEqual(s.movements,base.movements);a.equal(s.drafts?.[0].expiresAt,'2026-10-20T10:00:00.000Z');
+  const deleted=apply(s,{type:'draftDelete',draftId:'draft'},'delete',at);a.deepEqual(deleted.drafts,[]);a.deepEqual(deleted.debts,base.debts);
+ }
+});
+test('изменение черновика сохраняет срок, устаревшие изменения и истёкший срок блокируются',()=>{
+ const s=apply(empty(),{type:'draftSave',kind:'receipt',values:{paid:'10'},cart:{p:1}},'draft',at),original=s.drafts![0];
+ const command={type:'draftSave' as const,draftId:'draft',expectedDraft:original,kind:'receipt' as const,values:{paid:'20'},cart:{p:1}};
+ const updated=apply(s,command,'edit','2026-10-01T10:00:00Z');a.equal(updated.drafts?.length,1);a.equal(updated.drafts?.[0].expiresAt,original.expiresAt);
+ a.throws(()=>apply(updated,command,'stale','2026-10-02T10:00:00Z'),/изменилась/);
+ a.throws(()=>apply(updated,{type:'draftDelete',draftId:'draft'},'late',original.expiresAt),/истёк/);
+});
+test('подтверждение оплаты из черновика не даёт провести продажу дважды',()=>{
+ let s=apply(empty(),{type:'product',product:{id:'p',name:'Товар',code:'',category:'Тест',price:1000,cost:500,stock:2,minimum:0}},'product',at);
+ s=apply(s,{type:'draftSave',kind:'payment',values:{paid:'10',documentEnabled:'false'},cart:{p:1}},'draft',at);
+ const sale={type:'sale' as const,draftId:'draft',lines:[{productId:'p',qty:1}],paid:1000,contactId:'',due:'',documentEnabled:false,sellerLogin:'cashier_2'};
+ s=apply(s,sale,'sale',at);a.equal(s.products[0].stock,1);a.equal(s.movements[0].sellerLogin,'cashier_2');a.deepEqual(s.drafts,[]);a.equal(hasSaleDocument(s.movements[0]),false);
+ a.equal(apply(s,sale,'sale',at),s);a.throws(()=>apply(s,sale,'second-sale',at),/истёк/);
+});
+test('отчёт: накопительный приход минус долг, частичные оплаты, расход и чистая прибыль',()=>{
+ let s=empty();
+ s=apply(s,{type:'contact',contact:{id:'c',name:'Клиент',phone:'+996700111222',note:''}},'contact',at);
+ s=apply(s,{type:'product',product:{id:'p',name:'Товар',code:'',category:'Тест',price:150000,cost:100000,stock:1,minimum:0}},'product',at);
+ s=apply(s,{type:'sale',lines:[{productId:'p',qty:1}],paid:50000,contactId:'c',due:'2026-10-01'},'sale',at);
+ let r=storeReport(s,'2026-09-01','2026-09-30');
+ a.equal(r.goodsReceived,100000);a.equal(r.arrival,0);a.equal(r.salesReceived,50000);a.equal(r.grossProfit,16667);
+ s=apply(s,{type:'expense',amount:10000,category:'Доставка',note:''},'expense',at);
+ r=storeReport(s,'2026-09-01','2026-09-30');a.equal(r.netProfit,6667);a.equal(r.turnover,60000);a.equal(r.cashBalance,40000);
+ s=apply(s,{type:'payment',debtId:'sale-debt',amount:40000},'part','2026-10-02T12:00:00Z');
+ r=storeReport(s,'2026-10-01','2026-10-31');a.equal(r.arrival,40000);a.equal(r.salesReceived,40000);a.equal(r.netProfit,13333);
+ s=apply(s,{type:'payment',debtId:'sale-debt',amount:60000},'finish','2026-10-03T12:00:00Z');
+ r=storeReport(s,'2026-10-01','2026-10-31');a.equal(r.arrival,100000);a.equal(r.salesReceived,100000);a.equal(r.netProfit,33333);
+ a.equal(storeReport(s,'','2026-10-31').netProfit,40000);
+});
+test('приход сохраняет стоимость поставок после продажи, удаления и переоценки товара',()=>{
+ let s=empty();
+ s=apply(s,{type:'product',product:{id:'p',name:'Товар',code:'',category:'Тест',price:1500,cost:1000,stock:1,minimum:0,receivedCost:99999}},'product',at);
+ s=apply(s,{type:'purchase',productId:'p',qty:2,cost:2000,paid:4000,contactId:'',due:''},'purchase',at);
+ a.equal(storeReport(s).goodsReceived,5000);
+ s=apply(s,{type:'sale',lines:[{productId:'p',qty:1}],paid:1500,contactId:'',due:''},'sale',at);
+ s=apply(s,{type:'productUpdate',product:{...s.products[0],cost:9999,receivedCost:1}},'reprice',at);
+ a.equal(storeReport(s).goodsReceived,5000);
+ s=apply(s,{type:'productArchive',productId:'p',archived:true},'archive',at);a.equal(storeReport(s).goodsReceived,5000);
+ s=apply(s,{type:'saleVoid',saleId:'sale'},'void',at);a.equal(storeReport(s).goodsReceived,5000);a.equal(storeReport(s).salesReceived,0);
+});
+test('погашение начального долга — полученные деньги, оплата поставщику — выплата, без прибыли',()=>{
+ let s=fixture();
+ s=apply(s,{type:'debt',contactId:'c',side:'receivable',amount:1000,due:'2026-10-01'},'opening',at);
+ s=apply(s,{type:'payment',debtId:'opening-debt',amount:500},'received',at);
+ s=apply(s,{type:'debt',contactId:'c',side:'payable',amount:300,due:'2026-10-01'},'supplier',at);
+ s=apply(s,{type:'payment',debtId:'supplier-debt',amount:300},'sent',at);
+ const r=storeReport(s);a.equal(r.salesReceived,500);a.equal(r.openingDebtReceived,500);a.equal(r.grossProfit,0);a.equal(r.turnover,800);a.equal(r.cashBalance,200);
+});
+test('отчёт исключает будущие и отменённые оплаты и точно распределяет копейки',()=>{
+ let s=fixture();s.products[0].price=3;s.products[0].cost=1;
+ s=apply(s,{type:'sale',lines:[{productId:'p',qty:1}],paid:1,contactId:'c',due:'2026-10-01'},'sale',at);
+ s=apply(s,{type:'payment',debtId:'sale-debt',amount:1},'payment','2026-10-02T12:00:00Z');
+ s=apply(s,{type:'payment',debtId:'sale-debt',amount:1},'future','2026-11-02T12:00:00Z');
+ a.equal(storeReport(s,'2026-09-01','2026-09-30').salesReceived,1);
+ a.equal(storeReport(s,'2026-10-01','2026-10-31').netProfit,0);
+ a.equal(storeReport(s,'2026-11-01','2026-11-30').netProfit,1);
+ const m=s.movements.find(m=>m.id==='payment')!;
+ s=apply(s,{type:'paymentVoid',paymentId:m.id,expectedMovement:m},'cancel',at);
+ a.equal(storeReport(s,'2026-10-01','2026-10-31').salesReceived,0);
+});
+test('контакты: изменение, сброс согласия при смене номера, удаление без потери истории',()=>{
+ let s=fixture();s.contacts[0].whatsappConsent=true;
+ s=apply(s,{type:'contactUpdate',expectedContact:s.contacts[0],contact:{id:'c',name:'Новое имя',phone:'+996700999222',note:'Заметка'}},'edit',at);
+ a.equal(s.contacts[0].name,'Новое имя');a.equal(s.contacts[0].whatsappConsent,false);
+ s=apply(s,{type:'sale',lines:[{productId:'p',qty:1}],paid:1000000,contactId:'c',due:''},'sale',at);
+ s=apply(s,{type:'contactDelete',contactId:'c',expectedContact:s.contacts[0]},'delete',at);
+ a.equal(s.contacts[0].archived,true);a.equal(saleReceipt(s,'sale').customerName,'Новое имя');
+ a.throws(()=>apply(s,{type:'sale',lines:[{productId:'p',qty:1}],paid:1000000,contactId:'c',due:''},'bad',at));
+ s=apply(s,{type:'contact',contact:{id:'new',name:'Новый клиент',phone:'+996700999222',note:''}},'new',at);a.equal(s.contacts.length,2);
+});
+test('контакты: нельзя удалить контакт с долгом, перезаписать изменённый или дублировать номер',()=>{
+ let s=fixture();const original={...s.contacts[0]};
+ s=apply(s,{type:'debt',contactId:'c',side:'receivable',amount:1000,due:'2026-10-01'},'debt',at);
+ a.throws(()=>apply(s,{type:'contactDelete',contactId:'c',expectedContact:s.contacts[0]},'delete',at),/погасите/);
+ s=apply(s,{type:'contactUpdate',expectedContact:original,contact:{...original,name:'Изменён'}},'edit',at);
+ a.throws(()=>apply(s,{type:'contactUpdate',expectedContact:original,contact:{...original,name:'Другой'}},'stale',at),/изменился/);
+ s=apply(s,{type:'contact',contact:{id:'other',name:'Другой',phone:'+996700333444',note:''}},'other',at);
+ a.throws(()=>apply(s,{type:'contactUpdate',expectedContact:s.contacts[0],contact:{...s.contacts[0],phone:'+996700333444'}},'duplicate',at),/уже есть/);
+});
+test('продажа без A4 сохраняет склад, оплату и долг, но не выдаёт документ',()=>{
+ const command={type:'sale' as const,lines:[{productId:'p',qty:1}],paid:300000,contactId:'c',due:'2026-10-01'};
+ const enabled=apply(fixture(),command,'sale',at);
+ const disabled=apply(fixture(),{...command,documentEnabled:false},'sale',at);
+ a.deepEqual(totals(disabled),totals(enabled));a.deepEqual(disabled.products,enabled.products);a.deepEqual(disabled.debts,enabled.debts);
+ a.equal(hasSaleDocument(enabled.movements[0]),true);a.equal(hasSaleDocument(disabled.movements[0]),false);
+ a.throws(()=>saleReceipt(disabled,'sale'),/без документа A4/);
+ const legacy={...enabled.movements[0]};delete legacy.documentEnabled;a.equal(hasSaleDocument(legacy),true);
+});
+test('A4 сохраняет автора продажи после редактирования и показывает данные владельца',()=>{
+ let s=apply(fixture(),{type:'sale',lines:[{productId:'p',qty:1}],paid:1000000,contactId:'',due:'',sellerEmail:'seller<&>@example.com'},'sale',at);
+ const original=s.movements[0];
+ s=apply(s,{type:'saleUpdate',saleId:'sale',expectedMovement:original,sale:{type:'sale',lines:[{productId:'p',qty:1}],paid:1000000,contactId:'',due:'',sellerEmail:'editor@example.com'}},'edit',at);
+ a.equal(saleReceipt(s,'sale').sellerEmail,'seller<&>@example.com');
+ const html=receiptHTML(saleReceipt(s,'sale'));
+ a.match(html,/Администратор: Mobipart/);a.doesNotMatch(html,/Продавец|editor/);a.doesNotMatch(html,/Телефон владельца|553 555 525|Abdulloh/);a.doesNotMatch(html,/@example.com/);
+});
+test('заголовок операции показывает номер документа только один раз',()=>{
+ a.equal(movementDisplayTitle({documentNumber:'PR-000012',title:'Sales PR-000012'}),'Sales PR-000012');
+ a.equal(movementDisplayTitle({documentNumber:'PR-000012',title:'Продажа · 2 ед.'}),'PR-000012 · Продажа · 2 ед.');
+ a.equal(movementDisplayTitle({title:'Расход'}),'Расход');
+});
+function fixture(){let s=empty();s.contacts.push({id:'c',name:'Тест',phone:'+996700111222',note:''});s.products.push({id:'p',name:'Товар',code:'123',category:'Тест',price:1000000,cost:400000,stock:2,minimum:1});return s;}
+test('каталог PDF включает все активные товары или только выбранные',()=>{
+ const p=fixture().products[0],products=[p,{...p,id:'other',name:'Другой товар'},{...p,id:'archived',archived:true}];
+ a.deepEqual(selectCatalogProducts(products).map(p=>p.id),['p','other']);
+ a.deepEqual(selectCatalogProducts(products,new Set(['other','archived','missing'])).map(p=>p.id),['other']);
+ a.equal(selectCatalogProducts(products,new Set()).length,0);
+});
+test('каталог без цен не содержит цены продажи, закупки и складских данных',()=>{
+ const p={...fixture().products[0],price:123456,cost:987654,stock:789,photoUri:'storage://private/path'};
+ const without=catalogHTML('Магазин',[p],false);
+ a.doesNotMatch(without,/Цена, сом|Цены в сомах|1[\u00a0\u202f]234,56|9[\u00a0\u202f]876,54|789|storage:\/\//);
+ const withPrice=catalogHTML('Магазин',[p],true);
+ a.match(withPrice,/Цена, сом/);a.match(withPrice,/1[\u00a0\u202f]234,56/);
+ a.doesNotMatch(withPrice,/9[\u00a0\u202f]876,54|789|storage:\/\//);
+});
+test('каталог экранирует текст и принимает только встроенные JPEG-фотографии',()=>{
+ const p={...fixture().products[0],name:'<Товар & "имя">',category:'<категория>',code:'<код>'};
+ const html=catalogHTML('<магазин>',[p],true,new Map([[p.id,'data:image/jpeg;base64,YWJj']]));
+ a.match(html,/@page\{size:A4 portrait/);a.match(html,/&lt;Товар &amp; &quot;имя&quot;&gt;/);
+ a.match(html,/&lt;магазин&gt;/);a.match(html,/&lt;категория&gt;/);a.match(html,/&lt;код&gt;/);
+ a.match(html,/src="data:image\/jpeg;base64,YWJj"/);
+ const unsafe=catalogHTML('Магазин',[p],false,new Map([[p.id,'https://example.com/private-photo']]));
+ a.doesNotMatch(unsafe,/<img|https:\/\//);a.match(unsafe,/Нет фото/);
+});
+test('10 000 - 3 000 - 2 000 = 5 000 без повторной выручки',()=>{let s=apply(fixture(),{type:'sale',lines:[{productId:'p',qty:1}],paid:300000,contactId:'c',due:'2026-10-01'},'sale',at);s=apply(s,{type:'payment',debtId:'sale-debt',amount:200000},'pay',at);a.equal(totals(s).receivable,500000);a.equal(totals(s).revenue,1000000);a.equal(totals(s).cash,500000);});
+test('идемпотентная продажа',()=>{const c={type:'sale' as const,lines:[{productId:'p',qty:1}],paid:1000000,contactId:'',due:''};let s=apply(fixture(),c,'same',at);a.equal(apply(s,c,'same',at),s);});
+test('нет отрицательного склада и мутации при ошибке',()=>{let s=fixture();a.throws(()=>apply(s,{type:'sale',lines:[{productId:'p',qty:3}],paid:0,contactId:'c',due:'2026-10-01'},'x',at));a.equal(s.products[0].stock,2);});
+test('повторные строки агрегируются',()=>{a.throws(()=>apply(fixture(),{type:'sale',lines:[{productId:'p',qty:2},{productId:'p',qty:1}],paid:0,contactId:'c',due:'2026-10-01'},'x',at));});
+test('продажа в долг может быть без контакта, но с именем покупателя для чека',()=>{
+ const s=apply(fixture(),{type:'sale',lines:[{productId:'p',qty:1}],paid:0,contactId:'',customerName:'Алишер',due:'2026-10-01'},'x',at);
+ a.equal(totals(s).receivable,1000000);
+ a.equal(s.debts[0].customerName,'Алишер');
+ a.equal(s.debts[0].contactId,'');
+});
+test('выбранный несуществующий контакт в продаже отклоняется',()=>a.throws(()=>apply(fixture(),{type:'sale',lines:[{productId:'p',qty:1}],paid:0,contactId:'missing',due:'2026-10-01'},'x',at)));
+test('невалидная дата отклоняется',()=>a.throws(()=>apply(fixture(),{type:'debt',contactId:'c',side:'receivable',amount:100,due:'2026-02-30'},'x',at)));
+test('долг создаётся по имени без предварительного контакта и сохраняет время',()=>{
+ const s=apply(fixture(),{type:'debt',contactId:'',customerName:'Азамат',side:'receivable',amount:125000,due:'2026-10-01',dueTime:'14:30'},'debt-by-name',at);
+ a.equal(s.debts[0].contactId,'');a.equal(s.debts[0].customerName,'Азамат');a.equal(s.debts[0].dueTime,'14:30');a.equal(totals(s).receivable,125000);
+ a.throws(()=>apply(fixture(),{type:'debt',contactId:'',side:'receivable',amount:100,due:'2026-10-01',dueTime:'25:00'},'bad-time',at));
+});
+test('закупка создаёт кредиторскую задолженность и среднюю стоимость',()=>{let s=apply(fixture(),{type:'purchase',productId:'p',qty:2,cost:600000,paid:200000,contactId:'c',due:'2026-10-01'},'x',at);a.equal(totals(s).payable,1000000);a.equal(s.products[0].cost,500000);a.equal(totals(s).expense,0);});
+test('оплата поставщику уменьшает деньги, не прибыль',()=>{let s=apply(fixture(),{type:'debt',contactId:'c',side:'payable',amount:1000,due:'2026-10-01'},'d',at);s=apply(s,{type:'payment',debtId:'d-debt',amount:500},'p',at);a.equal(totals(s).cash,-500);a.equal(totals(s).profit,0);});
+test('переплата блокируется',()=>{let s=apply(fixture(),{type:'debt',contactId:'c',side:'receivable',amount:100,due:'2026-10-01'},'d',at);a.throws(()=>apply(s,{type:'payment',debtId:'d-debt',amount:101},'p',at));});
+test('суммы точны в тыйынах',()=>{a.equal(money('123,45'),12345);a.equal(money('0.01'),1);for(const s of ['-1','1.234','Infinity','1e5',''])a.throws(()=>money(s));});
+test('товары с одним кодом имеют отдельные цены, остатки и продажи',()=>{
+ let s=fixture();
+ s=apply(s,{type:'product',product:{...s.products[0],id:'new',name:'Другой товар',price:25000,cost:12000,stock:4}},'add-duplicate',at);
+ a.equal(s.products[0].code,s.products[1].code);
+ s=apply(s,{type:'sale',lines:[{productId:'new',qty:1}],paid:25000,contactId:'',due:'2026-10-01'},'sale-duplicate',at);
+ a.equal(s.products[0].stock,2);a.equal(s.products[1].stock,3);
+ a.equal(s.movements[0].lines?.[0].productId,'new');a.equal(s.movements[0].cogs,12000);
+});
+test('товар создаётся сразу с указанным количеством и двумя ценами',()=>{
+ const product={id:'new',name:'Новый товар',code:'',category:'Тест',price:25000,cost:15000,stock:12,minimum:3,unit:'шт.'};
+ const s=apply(empty(),{type:'product',product},'new-product',at);
+ a.equal(s.products[0].stock,12);a.equal(s.products[0].price,25000);a.equal(s.products[0].cost,15000);
+});
+test('администратор может изменить все параметры товара',()=>{
+ const before=fixture(),old=before.products[0];
+ const updated={...old,name:'  Новое имя  ',code:' NEW-CODE ',category:'  Новая категория ',price:1200000,cost:500000,stock:25,minimum:4,unit:' уп. ',photoUri:'https://example.com/product.jpg'};
+ const s=apply(before,{type:'productUpdate',product:updated},'edit-product',at);
+ a.deepEqual(s.products[0],{...updated,name:'Новое имя',code:'NEW-CODE',category:'Новая категория',unit:'уп.',receivedCost:12300000});
+ a.throws(()=>apply(s,{type:'productUpdate',product:{...updated,id:'missing'}},'missing-edit',at));
+});
+test('убранный товар нельзя продать, возврат в каталог сохраняет карточку',t=>{
+ t.mock.method(Date,'now',()=>Date.parse(at));
+ let s=apply(fixture(),{type:'productArchive',productId:'p',archived:true},'archive-product',at);
+ a.equal(s.products[0].stock,2);a.equal(s.products[0].archived,true);
+ a.throws(()=>apply(s,{type:'sale',lines:[{productId:'p',qty:1}],paid:0,contactId:'',due:'2026-10-01'},'archived-sale',at));
+ s=apply(s,{type:'productArchive',productId:'p',archived:false},'restore-product',at);a.equal(s.products[0].archived,false);
+});
+test('товар помещается в корзину с датой и восстановление ограничено 30 днями',t=>{
+ t.mock.method(Date,'now',()=>Date.parse(at));
+ let s=apply(fixture(),{type:'productArchive',productId:'p',archived:true},'trash-product',at);
+ a.equal(s.products[0].archivedAt,at);
+ s=apply(s,{type:'productArchive',productId:'p',archived:false},'restore-product-30d',at);
+ a.equal(s.products[0].archived,false);a.equal(s.products[0].archivedAt,undefined);
+ const expired=fixture();expired.products[0].archived=true;expired.products[0].archivedAt='2026-08-01T10:00:00.000Z';
+ a.throws(()=>apply(expired,{type:'productArchive',productId:'p',archived:false},'restore-expired',at),/Срок хранения/);
+});
+test('скидка уменьшает сумму продажи и долг, а оплату сверх итога блокирует',()=>{
+ const s=apply(fixture(),{type:'sale',lines:[{productId:'p',qty:1}],discount:125000,paid:875000,contactId:'',due:'2026-10-01'},'sale-discount',at);
+ a.equal(s.movements[0].revenue,875000);a.equal(s.movements[0].discount,125000);a.equal(totals(s).receivable,0);a.equal(s.products[0].stock,1);
+ a.throws(()=>apply(fixture(),{type:'sale',lines:[{productId:'p',qty:1}],discount:100000,paid:1000000,contactId:'',due:'2026-10-01'},'over-discount-payment',at));
+ a.throws(()=>apply(fixture(),{type:'sale',lines:[{productId:'p',qty:1}],discount:1000000,paid:0,contactId:'',due:'2026-10-01'},'full-discount',at));
+});
+test('процент скидки точно переводится в сумму',()=>{
+ a.equal(discountAmount(1000000,'7.5'),75000);a.equal(discountAmount(12345,'10'),1235);a.throws(()=>discountAmount(10000,'100.01'));
+});
+test('стоимость остатка считается по продажной цене без товаров в корзине',()=>{
+ const s=fixture(),p=s.products[0];
+ s.products.push({...p,id:'other',price:12500,cost:5000,stock:3},{...p,id:'zero',stock:0},{...p,id:'archived',stock:10,archived:true});
+ a.equal(totals(s).stockValue,2037500);
+ a.equal(totals(s,'2099-01-01').stockValue,2037500);
+ a.equal(totals(empty()).stockValue,0);
+ const sold=apply(s,{type:'sale',lines:[{productId:'p',qty:1}],paid:p.price,contactId:'',due:'2026-10-01'},'stock-value-sale',at);
+ a.equal(totals(sold).stockValue,1037500);
+});
+test('отчётные периоды считаются по последним 7 дням и текущему месяцу',()=>{
+ a.equal(periodStart('week','2026-09-27'),'2026-09-21');a.equal(periodStart('month','2026-09-27'),'2026-09-01');
+});
+test('демоданные рассчитываются',()=>{const s=sample();a.equal(s.products.length,3);a.equal(totals(s).receivable,555000);});
+test('несколько товаров без кода и с одинаковым кодом сохраняются после trim',()=>{
+ let s=fixture();const product={...s.products[0],stock:0};
+ s=apply(s,{type:'product',product:{...product,id:'no-code-1',name:'Без кода 1',code:''}},'add-1',at);
+ s=apply(s,{type:'product',product:{...product,id:'no-code-2',name:'Без кода 2',code:'   '}},'add-2',at);
+ a.equal(s.products.at(-1)?.code,'');a.equal(s.products.at(-2)?.code,'');
+ s=apply(s,{type:'product',product:{...product,id:'qr-1',code:' NEW-QR '}},'add-3',at);
+ a.equal(s.products.at(-1)?.code,'NEW-QR');
+ s=apply(s,{type:'product',product:{...product,id:'qr-2',code:'NEW-QR'}},'add-4',at);
+ a.equal(s.products.at(-1)?.code,'NEW-QR');
+ a.throws(()=>apply(s,{type:'product',product:{...product,id:'qr-3',code:'x'.repeat(513)}},'add-5',at));
+});
+test('фото сохраняется в снимке и заменяется без изменения учёта',()=>{
+ const before=fixture();
+ let s=apply(before,{type:'productPhoto',productId:'p',photoUri:'file:///photos/one.jpg'},'photo-1',at);
+ s=JSON.parse(JSON.stringify(s));a.equal(s.products[0].photoUri,'file:///photos/one.jpg');
+ s=apply(s,{type:'productPhoto',productId:'p',photoUri:'file:///photos/two.jpg'},'photo-2',at);
+ a.equal(s.products[0].photoUri,'file:///photos/two.jpg');a.deepEqual(totals(s),totals(before));a.equal(s.products[0].stock,before.products[0].stock);a.deepEqual(s.movements,before.movements);
+ const duplicate=apply(s,{type:'productPhoto',productId:'p'},'photo-2',at);a.equal(duplicate,s);
+ s=apply(s,{type:'productPhoto',productId:'p'},'photo-3',at);a.equal(s.products[0].photoUri,undefined);
+ a.throws(()=>apply(s,{type:'productPhoto',productId:'missing',photoUri:'file:///photos/x.jpg'},'missing',at));
+});
+test('документ A4 отражает оплату, долг и необязательное имя',()=>{
+ let s=fixture();
+ s=apply(s,{type:'sale',lines:[{productId:'p',qty:1}],paid:300000,contactId:'',customerName:'Покупатель A',due:'2026-10-01'},'sale-a4',at);
+ let r=saleReceipt(s,'sale-a4','2026-09-21T10:00:00Z');
+ a.equal(r.number,'ПР-000001');a.equal(r.customerName,'Покупатель A');a.equal(r.status,'Частично оплачено');a.equal(r.remaining,700000);
+ s=apply(s,{type:'payment',debtId:'sale-a4-debt',amount:700000},'pay-a4',at);
+ r=saleReceipt(s,'sale-a4','2026-09-21T10:00:00Z');
+ a.equal(r.status,'Оплачено');a.equal(r.paid,1000000);a.equal(r.remaining,0);
+});
+test('документ A4 отдельно показывает скидку и сумму к оплате',()=>{
+ const s=apply(fixture(),{type:'sale',lines:[{productId:'p',qty:1}],discount:125000,discountPercent:1250,paid:500000,paymentMethod:'transfer',contactId:'',customerName:'Покупатель',due:'2026-10-01'},'sale-receipt-discount',at);
+ const r=saleReceipt(s,'sale-receipt-discount');a.equal(r.subtotal,1000000);a.equal(r.discount,125000);a.equal(r.total,875000);a.equal(r.remaining,375000);a.equal(r.paymentMethod,'transfer');
+ a.match(receiptHTML(r),/Скидка/);a.match(receiptHTML(r),/12,5%/);a.match(receiptHTML(r),/1[\u00a0\u202f]250,00 сом/);a.doesNotMatch(receiptHTML(r),/sp_premium\.kg/);a.match(receiptHTML(r),/Перевод/);
+ const userPdf=receiptHTML(r,{showDiscount:false});a.doesNotMatch(userPdf,/Скидка|12,5%|1[\u00a0\u202f]250,00 сом|Сумма товаров/);a.match(userPdf,/Итого<\/td><td class="num">8[\u00a0\u202f]750,00 сом/);
+});
+
+test('A4 показывает владельца и сохраняет логин автора продажи',()=>{
+ const s=apply(fixture(),{type:'sale',lines:[{productId:'p',qty:1}],paid:1000000,contactId:'',due:'',sellerLogin:'admin_<name>&',sellerEmail:'other@example.com'},'sale-admin-login',at);
+ const receipt=saleReceipt(s,'sale-admin-login');
+ a.equal(receipt.sellerLogin,'admin_<name>&');
+ for(const showDiscount of [true,false]){
+  const html=receiptHTML(receipt,{showDiscount});
+  a.match(html,/Администратор: Mobipart/);
+  a.doesNotMatch(html,/other@example.com|admin_<name>/);
+ }
+ const legacy=saleReceipt({...s,movements:s.movements.map(m=>({...m,sellerLogin:undefined,sellerEmail:'admin_old@example.com'}))},'sale-admin-login');
+ a.match(receiptHTML(legacy),/Администратор: Mobipart<br>/);
+ const missing=saleReceipt({...s,movements:s.movements.map(m=>({...m,sellerLogin:undefined,sellerEmail:undefined}))},'sale-admin-login');
+ a.match(receiptHTML(missing),/Администратор: Mobipart<br>/);
+});
+test('документ хранит снимок названия, цены и единицы измерения продажи',()=>{
+ let s=fixture();s.products[0].unit='уп.';
+ s=apply(s,{type:'sale',lines:[{productId:'p',qty:1}],paid:1000000,contactId:'',due:'2026-10-01'},'sale-snapshot',at);
+ s.products[0].name='Новое имя';s.products[0].price=1;s.products[0].unit='шт.';
+ const r=saleReceipt(s,'sale-snapshot');
+ a.equal(r.lines[0].name,'Товар');a.equal(r.lines[0].price,1000000);a.equal(r.lines[0].unit,'уп.');
+});
+test('HTML чека экранирует пользовательские значения и содержит нужные колонки',()=>{
+ let s=fixture();s.name='Магазин <script>';s.products[0].name='Кабель & чек';
+ s=apply(s,{type:'sale',lines:[{productId:'p',qty:1}],paid:0,contactId:'',customerName:'<Иван>',due:'2026-10-01'},'sale-html',at);
+ const html=receiptHTML(saleReceipt(s,'sale-html'));
+ for(const text of ['№','Название','Кол-во','Ед. изм.','Цена, сом','Общий зачёт, сом','Итого'])a.match(html,new RegExp(text.replace('.','\\.')));
+ a.match(html,/Магазин &lt;script&gt;/);a.match(html,/&lt;Иван&gt;/);a.match(html,/Кабель &amp; чек/);
+ a.doesNotMatch(html,/<Иван>/);
+});
+
+test('A4 разделяет наличные и перевод при последующем погашении долга',()=>{
+ let s=fixture();s=apply(s,{type:'sale',lines:[{productId:'p',qty:1}],paid:300000,paymentMethod:'cash',contactId:'',due:'2026-10-01'},'mixed-pay',at);
+ s=apply(s,{type:'payment',debtId:'mixed-pay-debt',amount:200000,paymentMethod:'transfer'},'mixed-pay-2',at);
+ const r=saleReceipt(s,'mixed-pay');a.equal(r.cashPaid,300000);a.equal(r.transferPaid,200000);a.equal(r.paid,500000);a.equal(r.remaining,500000);
+});
+test('A4 продажи полностью в долг не показывает полученную оплату',()=>{
+ const s=apply(fixture(),{type:'sale',lines:[{productId:'p',qty:1}],paid:0,paymentMethod:'transfer',contactId:'',due:'2026-10-01'},'unpaid',at);
+ const r=saleReceipt(s,'unpaid');a.equal(r.cashPaid,0);a.equal(r.transferPaid,0);a.equal(r.status,'В долг');
+});
+
+test('администратор аннулирует документ, возвращает товар и убирает продажу из итогов',()=>{
+ let s=apply(fixture(),{type:'sale',lines:[{productId:'p',qty:1}],paid:1000000,contactId:'',due:'2026-10-01'},'void-sale',at);
+ a.equal(s.products[0].stock,1);s=apply(s,{type:'saleVoid',saleId:'void-sale'},'void-command',at);
+ a.equal(s.products[0].stock,2);a.equal(s.movements.find(m=>m.id==='void-sale')?.voided,true);a.equal(totals(s).revenue,0);a.throws(()=>saleReceipt(s,'void-sale'));
+});
+test('документ с погашением долга нельзя аннулировать',()=>{
+ let s=apply(fixture(),{type:'sale',lines:[{productId:'p',qty:1}],paid:0,contactId:'',due:'2026-10-01'},'debt-sale',at);
+ s=apply(s,{type:'payment',debtId:'debt-sale-debt',amount:100},'debt-payment',at);
+ a.throws(()=>apply(s,{type:'saleVoid',saleId:'debt-sale'},'bad-void',at));
+});
+
+test('A4 использует изменяемые реквизиты и экранирует их',()=>{
+ const before=fixture();
+ const s=apply(before,{type:'receiptDetails',address:'ул. Мира <12>',instagram:'shop&more',expected:{address:'',instagram:''}},'details',at);
+ const sold=apply(s,{type:'sale',lines:[{productId:'p',qty:1}],paid:1000000,contactId:'',due:''},'details-sale',at);
+ const html=receiptHTML(saleReceipt(sold,'details-sale'));
+ a.match(html,/Адрес: ул\. Мира &lt;12&gt;/);a.match(html,/Instagram: <b>shop&amp;more<\/b>/);
+ a.doesNotMatch(html,/sp_premium|Кара-суу/);
+ a.throws(()=>apply(s,{type:'receiptDetails',address:'x',instagram:'',expected:{address:'',instagram:''}},'stale',at),/изменились/);
+});
+
+test('чек для термопринтера сохраняет суммы и безопасно выводит названия',()=>{
+ const sold=apply(fixture(),{type:'sale',lines:[{productId:'p',qty:1}],paid:300000,contactId:'',customerName:'<покупатель>',due:'2026-10-01'},'thermal-sale',at);
+ const receipt=saleReceipt(sold,'thermal-sale','2026-09-21T10:00:00Z');
+ for(const width of [58,80] as const){const html=thermalReceiptHTML(receipt,width);a.match(html,new RegExp('width:'+width+'mm'));a.match(html,/&lt;покупатель&gt;/);a.doesNotMatch(html,/<покупатель>/);a.match(html,/Итого/);a.match(html,/Остаток долга/);a.match(html,/7[\u00a0\u202f]000,00 сом/);}
+ a.match(receiptHTML(receipt),/@page\{size:A4/);
+ a.match(receiptHTML(receipt),/0773021111, 0553024111/);
+ a.match(thermalReceiptHTML(receipt,58),/0773021111, 0553024111/);
+});

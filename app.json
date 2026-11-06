@@ -1,0 +1,64 @@
+{
+  "expo": {
+    "name": "Mobipart",
+    "slug": "mobipart",
+    "version": "1.1.5",
+    "orientation": "portrait",
+    "icon": "./assets/market-icon.png",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "com.mobipart.crm",
+      "softwareKeyboardLayoutMode": "resize",
+      "adaptiveIcon": {
+        "backgroundColor": "#118149",
+        "foregroundImage": "./assets/market-adaptive.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "versionCode": 22,
+      "allowBackup": false,
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.WRITE_CONTACTS"
+      ],
+      "permissions": [
+        "android.permission.CAMERA"
+      ]
+    },
+    "web": {
+      "favicon": "./assets/market-favicon.png"
+    },
+    "plugins": [
+      "expo-sqlite",
+      "expo-sharing",
+      [
+        "expo-contacts",
+        {
+          "contactsPermission": "Выбор контакта из телефонной книги для добавления в магазин"
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Сканирование кодов товаров",
+          "recordAudioAndroid": false
+        }
+      ],
+      "expo-notifications",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Выбор фотографии товара",
+          "cameraPermission": "Фотографии и сканирование товаров",
+          "microphonePermission": false
+        }
+      ],
+      "expo-secure-store",
+      "expo-video"
+    ],
+    "scheme": "mobipart"
+  }
+}

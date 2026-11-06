@@ -1,0 +1,44 @@
+import type {Product} from './domain';
+export type ProductOrder='newest'|'oldest';
+export type ProductGridColumns=3|4|5;
+export const productCategories=['Кабель','Зарядка','Наушник','Стекло','Чехол','Блютуз','Головка'] as const;
+export type ProductCategory=typeof productCategories[number];
+export type CatalogCategory={id:string;name:string;words:string[]};
+export const defaultCatalogCategories:CatalogCategory[]=productCategories.map(name=>({id:name,name,words:({Кабель:['кабел','cable','шнур'],Зарядка:['заряд','charger'],Наушник:['науш','earphone','headphone','earbud','airpods','air pods'],Стекло:['стекл','glass'],Чехол:['чехол','чехл','case'],Блютуз:['блютуз','блютус','bluetooth','bt'],Головка:['голов','адаптер','adapter','adaptor']}[name])}));
+export function readCatalogCategories(value:unknown):CatalogCategory[]{
+ if(!Array.isArray(value))throw Error('Некорректные категории');
+ const ids=new Set<string>(),names=new Set<string>();
+ return value.map(c=>{
+  if(!c||typeof c.id!=='string'||!c.id||typeof c.name!=='string'||!c.name.trim()||!Array.isArray(c.words)||c.words.some((w:unknown)=>typeof w!=='string')||ids.has(c.id)||names.has(c.name.trim().toLowerCase()))throw Error('Некорректные категории');
+  ids.add(c.id);names.add(c.name.trim().toLowerCase());
+  return {id:c.id,name:c.name.trim(),words:c.words.map((w:string)=>w.trim()).filter(Boolean)};
+ });
+}
+export function matchesCatalogCategory(name:string,category?:CatalogCategory):boolean{
+ if(!category)return true;
+ const text=name.toLowerCase().replace(/ё/g,'е').replace(/\s+/g,' ').trim();
+ return (category.words.length?category.words:[category.name]).some(word=>{
+  const term=word.toLowerCase().replace(/ё/g,'е').replace(/\s+/g,' ').trim();
+  return term==='bt'?/\bbt\b/i.test(text):!!term&&text.includes(term);
+ });
+}
+const categoryNames:Record<ProductCategory,RegExp>={
+ 'Кабель':/кабел|cable|шнур/iu,
+ 'Зарядка':/заряд|charger/iu,
+ 'Наушник':/науш|earphones?|headphones?|earbuds?|air\s*pods?/iu,
+ 'Стекло':/стекл|glass/iu,
+ 'Чехол':/чехол|чехл|case/iu,
+ 'Блютуз':/блют[уо][зс]|bluetooth|\bbt\b/iu,
+ 'Головка':/голов|адаптер|adapter|adaptor/iu,
+};
+export function matchesProductCategory(name:string,category:ProductCategory|''):boolean{
+ return !category||categoryNames[category].test(name);
+}
+// The server appends new products and updates existing products in place.
+// Keeping this insertion order also covers older products without timestamps.
+export function orderProducts(products:Product[],order:ProductOrder):Product[]{
+ return order==='newest'?products.slice().reverse():products.slice();
+}
+export function productColumns(width:number,layout:'list'|'grid',preferredColumns?:ProductGridColumns):number{
+ return layout==='list'?1:preferredColumns??Math.max(1,Math.min(4,Math.floor((width-36+12)/252)));
+}

@@ -1,0 +1,17 @@
+/* Native Windows typography, no external font service or runtime dependency. */
+html,body,#root{height:100%;font-family:'Segoe UI',sans-serif;background:var(--crm-bg);color:var(--crm-ink)}
+body{margin:0}
+[role=button],[role=tab],input,textarea,div[dir=auto]{font-family:'Segoe UI',sans-serif}
+[role=button]:not([aria-disabled=true]),[role=tab],button:not(:disabled){cursor:pointer;transition:background-color 140ms ease,box-shadow 140ms ease,border-color 140ms ease}
+[role=button]:not([aria-disabled=true]):hover,button:not(:disabled):hover{box-shadow:inset 0 0 0 1px var(--crm-green)}
+[data-tone=primary]:not([aria-disabled=true]):not(:disabled):hover{background-color:var(--crm-accentHover)!important}
+[data-tone=secondary]:not([aria-disabled=true]):not(:disabled):hover{background-color:var(--crm-mint)!important}
+[role=button][aria-selected=true],[role=tab][aria-selected=true]{box-shadow:inset 3px 0 0 var(--crm-accent)}
+[aria-disabled=true],button:disabled{cursor:not-allowed}
+[role=button]:focus-visible,button:focus-visible,[role=tab]:focus-visible,input:focus-visible,textarea:focus-visible,[role=switch]:focus-visible{outline:2px solid var(--crm-green)!important;outline-offset:3px}
+input:focus,textarea:focus{border-color:var(--crm-green)!important}
+input[aria-invalid=true],textarea[aria-invalid=true]{border-color:var(--crm-red)!important;background-color:var(--crm-error)!important}
+::selection{background:var(--crm-mint);color:var(--crm-ink)}
+*{scrollbar-width:thin;scrollbar-color:var(--crm-muted) transparent}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:0.01ms!important;transition-duration:0.01ms!important;scroll-behavior:auto!important}}
+@media(forced-colors:active){[role=button],[role=tab],input{border:1px solid ButtonText!important}}
