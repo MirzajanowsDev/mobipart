@@ -1,9 +1,16 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {primarySupabase,oshSupabase} from './supabase';
-import {selectBranchId,selectedBranchId,oshBranchId,primaryOshBranchId} from './branchSelection';
+import {selectBranchId,selectedBranchId,oshBranchId,primaryOshBranchId,karaBranchId,branchMode} from './branchSelection';
 import {pendingOperations} from './repository';
 export type Branch={id:string;name:string;role:string};
 export async function getBranches():Promise<Branch[]>{
+ if(branchMode!=='combined'){
+  const {data,error}=await primarySupabase.rpc('mobipart_branches');if(error)throw error;
+  if(!Array.isArray(data))throw Error('Не удалось получить список филиалов');
+  const id=branchMode==='osh'?oshBranchId:karaBranchId;
+  const branches=(data as Branch[]).filter(branch=>branch.id===id);
+  if(!branches.length)throw Error('У аккаунта нет доступа к этому филиалу');return branches;
+ }
  const [primary,osh]=await Promise.all([primarySupabase.rpc('mobipart_branches'),oshSupabase.rpc('mobipart_branches')]);
  if(primary.error)throw primary.error;if(osh.error)throw osh.error;
  if(!Array.isArray(primary.data)||!Array.isArray(osh.data))throw Error('Не удалось получить список филиалов');

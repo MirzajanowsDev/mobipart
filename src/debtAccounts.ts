@@ -9,13 +9,14 @@ export function saleCustomer(contacts:Contact[],contactId:string,customerName:st
 }
 
 export type DebtAccount={id:string;name:string;contactId:string;side:Debt['side'];debts:Debt[];total:number;paid:number;remaining:number};
-export const debtAccountId=(d:Pick<Debt,'id'|'contactId'|'side'>)=>d.side+':'+(d.contactId?'contact:'+d.contactId:'debt:'+d.id);
+export const debtAccountId=(d:Pick<Debt,'id'|'contactId'|'side'|'supplierId'>)=>d.side+':'+(d.supplierId?'supplier:'+d.supplierId:d.contactId?'contact:'+d.contactId:'debt:'+d.id);
 export function debtAccounts(store:Store):DebtAccount[]{
  const accounts=new Map<string,DebtAccount>(),contacts=new Map(store.contacts.map(c=>[c.id,c]));
+ const suppliers=new Map((store.suppliers||[]).map(s=>[s.id,s]));
  for(const d of store.debts){
   const id=debtAccountId(d);
   let account=accounts.get(id);
-  if(!account){account={id,name:contacts.get(d.contactId)?.name||d.customerName||'Без контакта',contactId:d.contactId,side:d.side,debts:[],total:0,paid:0,remaining:0};accounts.set(id,account);}
+  if(!account){account={id,name:(d.supplierId?suppliers.get(d.supplierId)?.name:contacts.get(d.contactId)?.name)||d.customerName||'Без контакта',contactId:d.contactId,side:d.side,debts:[],total:0,paid:0,remaining:0};accounts.set(id,account);}
   account.debts.push(d);account.total+=d.total;account.paid+=d.paid;account.remaining+=d.total-d.paid;
  }
  return [...accounts.values()];

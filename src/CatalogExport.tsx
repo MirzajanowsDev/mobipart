@@ -1,13 +1,14 @@
 import React,{useMemo,useRef,useState} from 'react';
 import {ActivityIndicator,FlatList,Modal,Pressable,Text,TextInput,View} from 'react-native';
 import type {Product} from './domain';
-import {format} from './domain';
+import {useCurrencyDisplay} from './CurrencyDisplay';
 import {selectCatalogProducts} from './catalog';
 import {shareCatalog} from './shareCatalog';
 import {ProductPhoto} from './ProductPhoto';
 import {Button,Title,Label,Icon,useTheme} from './ui';
 
 export function CatalogExport({products,storeName,onClose}:{products:Product[];storeName:string;onClose:()=>void}){
+ const {format}=useCurrencyDisplay();
  const {C,styles}=useTheme();
  const [all,setAll]=useState(true),[showPrices,setShowPrices]=useState(true),[selected,setSelected]=useState<Set<string>>(()=>new Set()),[search,setSearch]=useState('');
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[progress,setProgress]=useState('');

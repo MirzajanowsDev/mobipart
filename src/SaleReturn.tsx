@@ -1,9 +1,11 @@
 import React,{useState} from 'react';
 import {Modal,ScrollView,View} from 'react-native';
-import {format,saleReturnLines,saleReturnQuote,type Command,type Movement,type Store} from './domain';
+import {saleReturnLines,saleReturnQuote,type Command,type Movement,type Store} from './domain';
+import {useCurrencyDisplay} from './CurrencyDisplay';
 import {Button,Card,Field,Label,Row,Title,useTheme} from './ui';
 
 export function SaleReturn({store,sale,all,busy,error,onClose,onConfirm}:{store:Store;sale:Movement;all:boolean;busy:boolean;error:string;onClose:()=>void;onConfirm:(command:Extract<Command,{type:'saleReturn'}>)=>void}){
+ const {format}=useCurrencyDisplay();
  const {C,styles}=useTheme(),available=saleReturnLines(store,sale);
  const [quantities,setQuantities]=useState<Record<string,string>>(()=>Object.fromEntries(available.map(l=>[l.productId,all?String(l.qty):'0'])));
  const [method,setMethod]=useState<'cash'|'transfer'>(sale.paymentMethod||'cash');

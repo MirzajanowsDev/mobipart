@@ -8,7 +8,7 @@ fs.cpSync(path.join(root, 'dist-web'), path.join(worker, 'assets'), { recursive:
 fs.copyFileSync(path.join(__dirname, 'cloudflare-worker.mjs'), path.join(worker, 'bundle', 'worker.mjs'));
 fs.writeFileSync(path.join(output, 'config.json'), JSON.stringify({ buildContext: { isPreview: false } }));
 fs.writeFileSync(path.join(worker, 'worker.config.json'), JSON.stringify({
-  name: 'mobipart', compatibilityDate: '2026-11-06', workersDev: true,
+  name: process.env.MOBIPART_WORKER_NAME||'mobipart', compatibilityDate: '2026-11-06', workersDev: true,
   env: { ASSETS: { type: 'assets' } },
   assets: { notFoundHandling: 'single-page-application', runWorkerFirst: ['/assets/assets/*.mp4'] },
   observability: { enabled: true, traces: { enabled: true } },

@@ -96,20 +96,34 @@ test('подтверждение оплаты из черновика не да�
  s=apply(s,sale,'sale',at);a.equal(s.products[0].stock,1);a.equal(s.movements[0].sellerLogin,'cashier_2');a.deepEqual(s.drafts,[]);a.equal(hasSaleDocument(s.movements[0]),false);
  a.equal(apply(s,sale,'sale',at),s);a.throws(()=>apply(s,sale,'second-sale',at),/истёк/);
 });
-test('отчёт: накопительный приход минус долг, частичные оплаты, расход и чистая прибыль',()=>{
+test('отчёт признаёт выручку и прибыль в день продажи, а оплаты долга в кассе',()=>{
  let s=empty();
  s=apply(s,{type:'contact',contact:{id:'c',name:'Клиент',phone:'+996700111222',note:''}},'contact',at);
  s=apply(s,{type:'product',product:{id:'p',name:'Товар',code:'',category:'Тест',price:150000,cost:100000,stock:1,minimum:0}},'product',at);
  s=apply(s,{type:'sale',lines:[{productId:'p',qty:1}],paid:50000,contactId:'c',due:'2026-10-01'},'sale',at);
  let r=storeReport(s,'2026-09-01','2026-09-30');
- a.equal(r.goodsReceived,100000);a.equal(r.arrival,0);a.equal(r.salesReceived,50000);a.equal(r.grossProfit,16667);
+ a.equal(r.goodsReceived,100000);a.equal(r.arrival,0);a.equal(r.salesReceived,50000);a.equal(r.salesRevenue,150000);a.equal(r.salesOnCredit,100000);a.equal(r.grossProfit,50000);
  s=apply(s,{type:'expense',amount:10000,category:'Доставка',note:''},'expense',at);
- r=storeReport(s,'2026-09-01','2026-09-30');a.equal(r.netProfit,6667);a.equal(r.turnover,60000);a.equal(r.cashBalance,40000);
+ r=storeReport(s,'2026-09-01','2026-09-30');a.equal(r.netProfit,40000);a.equal(r.turnover,60000);a.equal(r.cashBalance,40000);
  s=apply(s,{type:'payment',debtId:'sale-debt',amount:40000},'part','2026-10-02T12:00:00Z');
- r=storeReport(s,'2026-10-01','2026-10-31');a.equal(r.arrival,40000);a.equal(r.salesReceived,40000);a.equal(r.netProfit,13333);
+ r=storeReport(s,'2026-10-01','2026-10-31');a.equal(r.arrival,40000);a.equal(r.salesReceived,40000);a.equal(r.salesRevenue,0);a.equal(r.netProfit,0);
  s=apply(s,{type:'payment',debtId:'sale-debt',amount:60000},'finish','2026-10-03T12:00:00Z');
- r=storeReport(s,'2026-10-01','2026-10-31');a.equal(r.arrival,100000);a.equal(r.salesReceived,100000);a.equal(r.netProfit,33333);
+ r=storeReport(s,'2026-10-01','2026-10-31');a.equal(r.arrival,100000);a.equal(r.salesReceived,100000);a.equal(r.netProfit,0);
  a.equal(storeReport(s,'','2026-10-31').netProfit,40000);
+});
+test('полностью неоплаченная продажа учитывается в прибыли, а удалённый расход исключается',()=>{
+ let s=fixture();
+ s=apply(s,{type:'sale',lines:[{productId:'p',qty:1}],paid:0,contactId:'c',due:'2026-10-01'},'credit',at);
+ s=apply(s,{type:'expense',amount:20000,category:'Транспорт',note:''},'expense',at);
+ const before=storeReport(s,'2026-09-01','2026-09-30');
+ a.equal(before.salesRevenue,1000000);a.equal(before.salesOnCredit,1000000);a.equal(before.salesReceived,0);
+ a.equal(before.grossProfit,1000000-s.products[0].cost);a.equal(totals(s).receivable,1000000);
+ const expense=s.movements.find(m=>m.id==='expense')!;
+ const command={type:'expenseVoid' as const,expenseId:expense.id,expectedMovement:expense};
+ s=apply(s,command,'delete',at);
+ const after=storeReport(s,'2026-09-01','2026-09-30');
+ a.equal(after.expenses,0);a.equal(after.cashOut,0);a.equal(after.netProfit,before.netProfit+20000);
+ a.equal(s.movements.find(m=>m.id==='expense')?.voided,true);a.equal(apply(s,command,'delete',at),s);
 });
 test('приход сохраняет стоимость поставок после продажи, удаления и переоценки товара',()=>{
  let s=empty();
@@ -130,14 +144,14 @@ test('погашение начального долга — полученны�
  s=apply(s,{type:'payment',debtId:'supplier-debt',amount:300},'sent',at);
  const r=storeReport(s);a.equal(r.salesReceived,500);a.equal(r.openingDebtReceived,500);a.equal(r.grossProfit,0);a.equal(r.turnover,800);a.equal(r.cashBalance,200);
 });
-test('отчёт исключает будущие и отменённые оплаты и точно распределяет копейки',()=>{
+test('погашения и их отмена меняют кассу в своём периоде',()=>{
  let s=fixture();s.products[0].price=3;s.products[0].cost=1;
  s=apply(s,{type:'sale',lines:[{productId:'p',qty:1}],paid:1,contactId:'c',due:'2026-10-01'},'sale',at);
  s=apply(s,{type:'payment',debtId:'sale-debt',amount:1},'payment','2026-10-02T12:00:00Z');
  s=apply(s,{type:'payment',debtId:'sale-debt',amount:1},'future','2026-11-02T12:00:00Z');
  a.equal(storeReport(s,'2026-09-01','2026-09-30').salesReceived,1);
  a.equal(storeReport(s,'2026-10-01','2026-10-31').netProfit,0);
- a.equal(storeReport(s,'2026-11-01','2026-11-30').netProfit,1);
+ a.equal(storeReport(s,'2026-11-01','2026-11-30').netProfit,0);
  const m=s.movements.find(m=>m.id==='payment')!;
  s=apply(s,{type:'paymentVoid',paymentId:m.id,expectedMovement:m},'cancel',at);
  a.equal(storeReport(s,'2026-10-01','2026-10-31').salesReceived,0);
@@ -311,7 +325,7 @@ test('документ A4 отражает оплату, долг и необя�
  let s=fixture();
  s=apply(s,{type:'sale',lines:[{productId:'p',qty:1}],paid:300000,contactId:'',customerName:'Покупатель A',due:'2026-10-01'},'sale-a4',at);
  let r=saleReceipt(s,'sale-a4','2026-09-21T10:00:00Z');
- a.equal(r.number,'ПР-000001');a.equal(r.customerName,'Покупатель A');a.equal(r.status,'Частично оплачено');a.equal(r.remaining,700000);
+ a.equal(r.number,'ДЛ-000001');a.equal(r.customerName,'Покупатель A');a.equal(r.status,'Частично оплачено');a.equal(r.remaining,700000);
  s=apply(s,{type:'payment',debtId:'sale-a4-debt',amount:700000},'pay-a4',at);
  r=saleReceipt(s,'sale-a4','2026-09-21T10:00:00Z');
  a.equal(r.status,'Оплачено');a.equal(r.paid,1000000);a.equal(r.remaining,0);
@@ -348,7 +362,7 @@ test('HTML чека экранирует пользовательские зна
  let s=fixture();s.name='Магазин <script>';s.products[0].name='Кабель & чек';
  s=apply(s,{type:'sale',lines:[{productId:'p',qty:1}],paid:0,contactId:'',customerName:'<Иван>',due:'2026-10-01'},'sale-html',at);
  const html=receiptHTML(saleReceipt(s,'sale-html'));
- for(const text of ['№','Название','Кол-во','Ед. изм.','Цена, сом','Общий зачёт, сом','Итого'])a.match(html,new RegExp(text.replace('.','\\.')));
+ for(const text of ['№','Название','Кол-во','Ед. изм.','Цена, сом','Сумма, сом','Итого'])a.match(html,new RegExp(text.replace('.','\\.')));
  a.match(html,/Магазин &lt;script&gt;/);a.match(html,/&lt;Иван&gt;/);a.match(html,/Кабель &amp; чек/);
  a.doesNotMatch(html,/<Иван>/);
 });

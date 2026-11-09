@@ -2,7 +2,8 @@ import React,{useCallback,useEffect,useRef,useState} from 'react';
 import {Animated,Easing,Image,KeyboardAvoidingView,Modal,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,useWindowDimensions,View} from 'react-native';
 import {SafeAreaProvider,SafeAreaView} from 'react-native-safe-area-context';
 import {cachedProductPhoto} from './photoCache';
-import {format,type Store} from './domain';
+import {type Store} from './domain';
+import {useCurrencyDisplay} from './CurrencyDisplay';
 import {Button,Field,Icon,Label,Title,useTheme} from './ui';
 
 // Share the persistent cache with catalog images and PDF export.
@@ -64,7 +65,7 @@ function FlyingParticle({p,targetX,targetY,onDone}:{p:FlyParticle;targetX:number
 }
 
 // ─── Cart button with badge, bounce, popup and fly-animation ──────────────
-type CartItem={product:Store['products'][number];qty:number;discountPercent:string;discount:number;discountError?:string};
+type CartItem={product:Store['products'][number];qty:number;discountPercent:string;discount:number;discountError?:string;priceRaised?:boolean};
 
 function CartQuantity({qty,name,onChange,compact=false}:{qty:number;name:string;onChange:(qty:number)=>void;compact?:boolean}){
  const {C,styles}=useTheme();
@@ -75,6 +76,7 @@ function CartQuantity({qty,name,onChange,compact=false}:{qty:number;name:string;
 
 interface CartButtonProps{
  panel?:boolean;
+ returning?:boolean;
  showStock?:boolean;
  headerAction?:React.ReactNode;
  cartItems:CartItem[];
@@ -93,7 +95,8 @@ export interface FlyHandle{
  getTarget:()=>Promise<{x:number;y:number}>;
 }
 
-export function CartButton({cartItems,cartTotal,onCheckout,onRemove,onChangeQty,onChangeDiscount,flyRef,panel=false,showStock=true,headerAction}:CartButtonProps){
+export function CartButton({cartItems,cartTotal,onCheckout,onRemove,onChangeQty,onChangeDiscount,flyRef,panel=false,showStock=true,returning=false,headerAction}:CartButtonProps){
+ const {format}=useCurrencyDisplay();
  const {C,styles}=useTheme();
  const {width}=useWindowDimensions();
  const [popupVisible,setPopupVisible]=useState(false);
@@ -131,7 +134,7 @@ export function CartButton({cartItems,cartTotal,onCheckout,onRemove,onChangeQty,
   };
  },[flyRef,bounceScale,measureTarget,panel]);
 
- if(panel)return <View ref={iconRef} onLayout={measureTarget} accessibilityLabel="Корзина продажи" style={{width:width>=1450?395:320,backgroundColor:C.white,borderWidth:1,borderColor:C.line,borderRadius:10,minHeight:0,marginTop:16,marginRight:16,marginBottom:24,overflow:'hidden'}}><View style={{paddingHorizontal:20,minHeight:82,gap:12,borderBottomWidth:1,borderBottomColor:C.line,flexDirection:'row',alignItems:'center'}}><Icon name="bag" size={25} color={C.green}/><View style={{flex:1,gap:4}}><Text accessibilityRole="header" style={{fontSize:width>=1450?23:18,fontWeight:'700',color:C.ink}}>Корзина ({cartItems.length})</Text></View>{cartItems.length>0&&<Pressable accessibilityRole="button" accessibilityLabel="Очистить корзину" onPress={()=>cartItems.forEach(item=>onRemove(item.product.id))} style={{padding:8}}><Text style={{color:C.muted,fontSize:13}}>Очистить</Text></Pressable>}{headerAction}</View><CartContents panel showStock={showStock} cartItems={cartItems} cartTotal={cartTotal} onRemove={onRemove} onChangeQty={onChangeQty} onChangeDiscount={onChangeDiscount} onCheckout={onCheckout}/></View>;
+ if(panel)return <View ref={iconRef} onLayout={measureTarget} accessibilityLabel={returning?"Корзина возврата":"Корзина продажи"} style={{width:width>=1450?395:320,backgroundColor:C.white,borderWidth:1,borderColor:C.line,borderRadius:10,minHeight:0,marginTop:16,marginRight:16,marginBottom:24,overflow:'hidden'}}><View style={{paddingHorizontal:20,minHeight:82,gap:12,borderBottomWidth:1,borderBottomColor:C.line,flexDirection:'row',alignItems:'center'}}><Icon name="bag" size={25} color={C.green}/><View style={{flex:1,gap:4}}><Text accessibilityRole="header" style={{fontSize:width>=1450?23:18,fontWeight:'700',color:C.ink}}>Корзина ({cartItems.length})</Text></View>{cartItems.length>0&&<Pressable accessibilityRole="button" accessibilityLabel="Очистить корзину" onPress={()=>cartItems.forEach(item=>onRemove(item.product.id))} style={{padding:8}}><Text style={{color:C.muted,fontSize:13}}>Очистить</Text></Pressable>}{headerAction}</View><CartContents returning={returning} panel showStock={showStock} cartItems={cartItems} cartTotal={cartTotal} onRemove={onRemove} onChangeQty={onChangeQty} onChangeDiscount={onChangeDiscount} onCheckout={onCheckout}/></View>;
  const removeDone=(id:number)=>setParticles(prev=>prev.filter(p=>p.id!==id));
 
  return(
@@ -168,13 +171,13 @@ export function CartButton({cartItems,cartTotal,onCheckout,onRemove,onChangeQty,
       <View style={{width:40,height:4,borderRadius:2,backgroundColor:C.line}}/>
      </View>
      <View style={{paddingHorizontal:20,paddingBottom:12,flexDirection:'row',alignItems:'center',justifyContent:'space-between'}}>
-      <View style={{flex:1,minWidth:0}}><Title>Корзина · {format(cartTotal)}</Title></View>
+      <View style={{flex:1,minWidth:0}}><Title>{returning?"Корзина возврата":"Корзина · "+format(cartTotal)}</Title></View>
       <Pressable accessibilityRole="button" accessibilityLabel="Закрыть корзину" onPress={()=>setPopupVisible(false)} style={{padding:12}}>
        <Icon name="close" size={20} color={C.muted}/>
       </Pressable>
      </View>
 
-     <CartContents showStock={showStock} cartItems={cartItems} cartTotal={cartTotal} onRemove={onRemove} onChangeQty={onChangeQty} onChangeDiscount={onChangeDiscount} onCheckout={()=>{setPopupVisible(false);onCheckout();}}/>
+     <CartContents returning={returning} showStock={showStock} cartItems={cartItems} cartTotal={cartTotal} onRemove={onRemove} onChangeQty={onChangeQty} onChangeDiscount={onChangeDiscount} onCheckout={()=>{setPopupVisible(false);onCheckout();}}/>
     </View>
     </KeyboardAvoidingView></SafeAreaView></SafeAreaProvider>
    </Modal>
@@ -182,42 +185,44 @@ export function CartButton({cartItems,cartTotal,onCheckout,onRemove,onChangeQty,
  );
 }
 
-function CartPanelItem({item,onRemove,onChangeQty,onChangeDiscount,showStock}:{item:CartItem;onRemove:(id:string)=>void;onChangeQty:(id:string,qty:number)=>void;onChangeDiscount:(id:string,percent:string)=>void;showStock:boolean}){
+function CartPanelItem({item,onRemove,onChangeQty,onChangeDiscount,showStock,returning}:{returning:boolean;item:CartItem;onRemove:(id:string)=>void;onChangeQty:(id:string,qty:number)=>void;onChangeDiscount:(id:string,percent:string)=>void;showStock:boolean}){
+ const {format}=useCurrencyDisplay();
  const {C,styles}=useTheme();const [discountOpen,setDiscountOpen]=useState(false);
- const {product:p,qty,discountPercent,discount,discountError}=item;
+ const {product:p,qty,discountPercent,discount,discountError,priceRaised}=item;
+ const canAdd=returning?qty<1_000_000:qty<p.stock;
  return <View style={{paddingVertical:16,borderBottomWidth:1,borderBottomColor:C.line,flexDirection:'row',gap:12}}>
   <CartItemPhoto uri={p.photoUri} name={p.name} panel/>
   <View style={{flex:1,minWidth:0,gap:5}}>
    <View style={{flexDirection:'row',alignItems:'flex-start',gap:4}}><Text style={[styles.bold,{flex:1}]} numberOfLines={2}>{p.name}</Text><Pressable accessibilityRole="button" accessibilityLabel={'Убрать '+p.name+' из корзины'} onPress={()=>onRemove(p.id)} style={{padding:4}}><Icon name="close" size={18} color={C.muted}/></Pressable></View>
-   <Label>{format(p.price)} за {p.unit||'шт.'}</Label>
+   {!returning&&<Label>{format(p.price)} за {p.unit||'шт.'}</Label>}
    <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:6,flexWrap:'wrap'}}><View style={{flexDirection:'row',alignItems:'center',gap:2}}>
     <Pressable accessibilityRole="button" accessibilityLabel={'Уменьшить количество '+p.name} onPress={()=>{if(qty>1)onChangeQty(p.id,qty-1);else onRemove(p.id);}} style={{width:36,height:40,borderWidth:1,borderColor:C.line,borderRadius:5,alignItems:'center',justifyContent:'center'}}><Icon name="minus" size={15} color={C.ink}/></Pressable>
     <CartQuantity compact qty={qty} name={p.name} onChange={next=>onChangeQty(p.id,next)}/>
-    <Pressable accessibilityRole="button" accessibilityLabel={'Увеличить количество '+p.name} disabled={qty>=p.stock} onPress={()=>{if(qty<p.stock)onChangeQty(p.id,qty+1);}} style={{width:36,height:40,borderWidth:1,borderColor:C.line,borderRadius:5,alignItems:'center',justifyContent:'center',opacity:qty>=p.stock?.4:1}}><Icon name="plus" size={15} color={C.ink}/></Pressable>
-   </View><Text style={[styles.bold,{fontSize:15}]}>{format(p.price*Math.max(0,qty)-discount)}</Text></View>
+    <Pressable accessibilityRole="button" accessibilityLabel={'Увеличить количество '+p.name} disabled={!canAdd} onPress={()=>{if(canAdd)onChangeQty(p.id,qty+1);}} style={{width:36,height:40,borderWidth:1,borderColor:C.line,borderRadius:5,alignItems:'center',justifyContent:'center',opacity:!canAdd?.4:1}}><Icon name="plus" size={15} color={C.ink}/></Pressable>
+   </View>{!returning&&<Text style={[styles.bold,{fontSize:15}]}>{format(p.price*Math.max(0,qty)-discount)}</Text>}</View>
    {showStock&&<Text style={{color:C.muted,fontSize:12}}>На складе: {p.stock} {p.unit||'шт.'}</Text>}
-   <Pressable accessibilityRole="button" accessibilityLabel={'Изменить скидку '+p.name} onPress={()=>setDiscountOpen(!discountOpen)}><Text style={{color:C.green,fontSize:12}}>{discountOpen?'Скрыть скидку':discount>0?'Изменить скидку':'Добавить скидку'}</Text></Pressable>
-   {(discountOpen||!!discountError)&&<Field label={'Скидка, % · '+p.name} value={discountPercent} onChange={raw=>onChangeDiscount(p.id,raw)} numeric/>}{discount>0&&<Label>Скидка: {format(discount)}</Label>}{!!discountError&&<Text style={styles.error}>{discountError}</Text>}{qty>p.stock&&<Text style={styles.error}>{showStock?`На складе только ${p.stock} ${p.unit||'шт.'}. Уменьшите количество.`:'Недостаточно товара. Уменьшите количество.'}</Text>}{p.archived&&<Text style={styles.error}>Товар удалён из каталога. Уберите его из корзины.</Text>}
+   {!returning&&!priceRaised&&<><Pressable accessibilityRole="button" accessibilityLabel={'Изменить скидку '+p.name} onPress={()=>setDiscountOpen(!discountOpen)}><Text style={{color:C.green,fontSize:12}}>{discountOpen?'Скрыть скидку':discount>0?'Изменить скидку':'Добавить скидку'}</Text></Pressable>
+   {(discountOpen||!!discountError)&&<Field label={'Скидка, % · '+p.name} value={discountPercent} onChange={raw=>onChangeDiscount(p.id,raw)} numeric/>}{discount>0&&<Label>Скидка: {format(discount)}</Label>}{!!discountError&&<Text style={styles.error}>{discountError}</Text>}</>}{!returning&&<>{qty>p.stock&&<Text style={styles.error}>{showStock?`На складе только ${p.stock} ${p.unit||'шт.'}. Уменьшите количество.`:'Недостаточно товара. Уменьшите количество.'}</Text>}{p.archived&&<Text style={styles.error}>Товар удалён из каталога. Уберите его из корзины.</Text>}</>}
   </View>
  </View>;
 }
 
-function CartContents({cartItems,cartTotal,onCheckout,onRemove,onChangeQty,onChangeDiscount,panel=false,showStock=true}:Pick<CartButtonProps,'cartItems'|'cartTotal'|'onCheckout'|'onRemove'|'onChangeQty'|'onChangeDiscount'|'showStock'>&{panel?:boolean}){
+function CartContents({cartItems,cartTotal,onCheckout,onRemove,onChangeQty,onChangeDiscount,panel=false,showStock=true,returning=false}:Pick<CartButtonProps,'cartItems'|'cartTotal'|'onCheckout'|'onRemove'|'onChangeQty'|'onChangeDiscount'|'showStock'|'returning'>&{panel?:boolean}){
+ const {format}=useCurrencyDisplay();
  const {C,styles}=useTheme();
  const [discountOpen,setDiscountOpen]=useState<Record<string,boolean>>({});
  const scrollRef=useRef<ScrollView>(null),first=cartItems[0],frontKey=first?first.product.id+':'+first.qty:'';
  useEffect(()=>{if(!frontKey)return;const frame=requestAnimationFrame(()=>scrollRef.current?.scrollTo({y:0,animated:true}));return()=>cancelAnimationFrame(frame);},[frontKey]);
- const canCheckout=cartTotal>0&&cartItems.length>0&&cartItems.every(({product,qty,discountError})=>!discountError&&!product.archived&&Number.isSafeInteger(qty)&&qty>0&&qty<=product.stock);
+ const canCheckout=cartItems.length>0&&cartItems.every(({product,qty,discountError})=>Number.isSafeInteger(qty)&&qty>0&&(returning?qty<=1_000_000:cartTotal>0&&!discountError&&!product.archived&&qty<=product.stock));
  return <>     <ScrollView ref={scrollRef} style={panel?{flex:1,minHeight:0}:{flexShrink:1}} contentContainerStyle={{paddingHorizontal:16,gap:4,paddingBottom:8}} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-      {cartItems.length===0&&<View style={{paddingVertical:32,gap:8,alignItems:'center'}}><Icon name="bag" size={32}/><Title>Корзина пуста</Title><Text style={[styles.muted,{textAlign:'center'}]}>Добавьте товары из каталога.
-Количество и сумма появятся здесь.</Text></View>}
-      {cartItems.map(({product:p,qty,discountPercent,discount,discountError})=>panel?<CartPanelItem key={p.id} item={{product:p,qty,discountPercent,discount,discountError}} showStock={showStock} onRemove={onRemove} onChangeQty={onChangeQty} onChangeDiscount={onChangeDiscount}/>:(
+      {cartItems.length===0&&<View style={{paddingVertical:32,gap:8,alignItems:'center'}}><Icon name="bag" size={32}/><Title>Корзина пуста</Title><Text style={[styles.muted,{textAlign:'center'}]}>{returning?'Добавьте товары, которые возвращает клиент.':'Добавьте товары из каталога.\nКоличество и сумма появятся здесь.'}</Text></View>}
+      {cartItems.map(({product:p,qty,discountPercent,discount,discountError,priceRaised})=>{const canAdd=returning?qty<1_000_000:qty<p.stock;return panel?<CartPanelItem key={p.id} item={{product:p,qty,discountPercent,discount,discountError,priceRaised}} showStock={showStock} returning={returning} onRemove={onRemove} onChangeQty={onChangeQty} onChangeDiscount={onChangeDiscount}/>:(
        <View key={p.id} style={{gap:8,paddingVertical:10,borderBottomWidth:1,borderBottomColor:C.line}}><View style={{flexDirection:'row',alignItems:'center',gap:12}}>
         <CartItemPhoto uri={p.photoUri} name={p.name} panel={panel}/>
         <View style={{flex:1,minWidth:0,gap:3}}>
          <Text style={styles.bold} numberOfLines={2}>{p.name}</Text>
-         <Label>{format(p.price)} за {p.unit||'шт.'}</Label>
-         <Text style={{color:C.green,fontWeight:'700',fontSize:13}}>{format(p.price*Math.max(0,qty)-discount)}</Text>
+         {!returning&&<Label>{format(p.price)} за {p.unit||'шт.'}</Label>}
+         {!returning&&<Text style={{color:C.green,fontWeight:'700',fontSize:13}}>{format(p.price*Math.max(0,qty)-discount)}</Text>}
          {showStock&&<Label>На складе: {p.stock} {p.unit||'шт.'}</Label>}
         </View>
         </View><View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8,flexWrap:'wrap'}}>
@@ -226,24 +231,24 @@ function CartContents({cartItems,cartTotal,onCheckout,onRemove,onChangeQty,onCha
            <Icon name="minus" size={16} color={C.green}/>
           </Pressable>
           <CartQuantity qty={qty} name={p.name} onChange={next=>onChangeQty(p.id,next)}/>
-          <Pressable accessibilityRole="button" accessibilityLabel={'Увеличить количество '+p.name} onPress={()=>{if(qty<p.stock)onChangeQty(p.id,qty+1);}} disabled={qty>=p.stock} style={{width:44,height:44,borderRadius:9,backgroundColor:qty>=p.stock?C.line:C.mint,alignItems:'center',justifyContent:'center'}}>
-           <Icon name="plus" size={16} color={qty>=p.stock?C.muted:C.green}/>
+          <Pressable accessibilityRole="button" accessibilityLabel={'Увеличить количество '+p.name} onPress={()=>{if(canAdd)onChangeQty(p.id,qty+1);}} disabled={!canAdd} style={{width:44,height:44,borderRadius:9,backgroundColor:!canAdd?C.line:C.mint,alignItems:'center',justifyContent:'center'}}>
+           <Icon name="plus" size={16} color={!canAdd?C.muted:C.green}/>
           </Pressable>
          </View>
          <Pressable accessibilityRole="button" accessibilityLabel={'Убрать '+p.name+' из корзины'} onPress={()=>onRemove(p.id)} style={{minHeight:44,justifyContent:'center',paddingHorizontal:12}}>
           <Label>Убрать</Label>
          </Pressable>
         </View>
-        {<Pressable accessibilityRole="button" accessibilityLabel={'Изменить скидку '+p.name} onPress={()=>setDiscountOpen(current=>({...current,[p.id]:!current[p.id]}))}><Text style={{color:C.green,fontSize:12}}>{discountOpen[p.id]?'Скрыть скидку':discount>0?'Изменить скидку':'Добавить скидку'}</Text></Pressable>}{(discountOpen[p.id]||!!discountError)&&<Field label={"Скидка, % · "+p.name} value={discountPercent} onChange={raw=>onChangeDiscount(p.id,raw)} numeric/>}{discount>0&&<Label>Скидка: {format(discount)}</Label>}{!!discountError&&<Text style={styles.error}>{discountError}</Text>}{qty>p.stock&&<Text style={styles.error}>{showStock?`На складе только ${p.stock} ${p.unit||'шт.'}. Уменьшите количество.`:'Недостаточно товара. Уменьшите количество.'}</Text>}
-        {p.archived&&<Text style={styles.error}>Товар удалён из каталога. Уберите его из корзины.</Text>}
+        {!returning&&!priceRaised&&<><Pressable accessibilityRole="button" accessibilityLabel={'Изменить скидку '+p.name} onPress={()=>setDiscountOpen(current=>({...current,[p.id]:!current[p.id]}))}><Text style={{color:C.green,fontSize:12}}>{discountOpen[p.id]?'Скрыть скидку':discount>0?'Изменить скидку':'Добавить скидку'}</Text></Pressable>{(discountOpen[p.id]||!!discountError)&&<Field label={"Скидка, % · "+p.name} value={discountPercent} onChange={raw=>onChangeDiscount(p.id,raw)} numeric/>}{discount>0&&<Label>Скидка: {format(discount)}</Label>}{!!discountError&&<Text style={styles.error}>{discountError}</Text>}</>}{!returning&&<>{qty>p.stock&&<Text style={styles.error}>{showStock?`На складе только ${p.stock} ${p.unit||'шт.'}. Уменьшите количество.`:'Недостаточно товара. Уменьшите количество.'}</Text>}
+        {p.archived&&<Text style={styles.error}>Товар удалён из каталога. Уберите его из корзины.</Text>}</>}
        </View>
-      ))}
+      );})}
      </ScrollView>
 
      {cartItems.length>0&&(
       <View style={{paddingHorizontal:16,paddingTop:12,paddingBottom:panel?20:0,gap:8,flexShrink:0,borderTopWidth:1,borderTopColor:C.line}}>
-       <View style={{flexDirection:'row',justifyContent:'space-between',gap:8,flexWrap:'wrap'}}><Label>{panel?'Итого':'К оплате'}</Label><Text style={[styles.metricValue,{fontSize:24}]}>{format(cartTotal)}</Text></View>{!canCheckout&&<Label>Проверьте количество и остаток товаров.</Label>}
-       <Button disabled={!canCheckout} title="Оформить продажу" onPress={()=>{if(canCheckout)onCheckout();}}/>
+       {returning?<Label>Сумма рассчитается по исходной продаже.</Label>:<View style={{flexDirection:'row',justifyContent:'space-between',gap:8,flexWrap:'wrap'}}><Label>{panel?'Итого':'К оплате'}</Label><Text style={[styles.metricValue,{fontSize:24}]}>{format(cartTotal)}</Text></View>}{!canCheckout&&<Label>{returning?"Проверьте количество товаров.":"Проверьте количество и остаток товаров."}</Label>}
+       <Button disabled={!canCheckout} title={returning?"Оформить возврат":"Оформить продажу"} onPress={()=>{if(canCheckout)onCheckout();}}/>
       </View>
      )}
 </>;

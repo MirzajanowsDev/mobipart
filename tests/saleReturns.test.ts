@@ -21,7 +21,7 @@ test('возврат сначала уменьшает долг, затем во
 test('последующие платежи возвращаются, чек и PDF отражают возвраты',()=>{
  let s=sale(600);s=apply(s,{type:'payment',debtId:'sale-debt',amount:700,paymentMethod:'transfer'},'payment','2026-10-05T10:00:00Z');
  const returned=apply(s,command(s,2),'return',returnedAt),receipt=saleReceipt(returned,'sale');
- a.equal(returned.movements.at(-1)?.cash,-1300);a.equal(returned.debts[0].total,700);a.equal(returned.debts[0].paid,700);a.equal(receipt.total,0);a.equal(receipt.paid,0);a.equal(receipt.remaining,0);a.equal(receipt.refundedAmount,1300);a.equal(receipt.status,'Полностью возвращено');a.match(receiptHTML(receipt),/Стоимость возвратов/);a.equal(storeReport(returned).grossProfit,0);
+ a.equal(returned.movements.at(-1)?.cash,-1300);a.equal(returned.debts[0].total,700);a.equal(returned.debts[0].paid,700);a.equal(receipt.total,0);a.equal(receipt.paid,0);a.equal(receipt.remaining,0);a.equal(receipt.refundedAmount,1300);a.equal(receipt.status,'Полностью возвращено');a.doesNotMatch(receiptHTML(receipt),/возвращено|возврат/iu);a.equal(storeReport(returned).grossProfit,0);
 });
 test('возврат отражается в своём периоде и не переписывает прибыль прошлой продажи',()=>{
  const s=sale(),returned=apply(s,command(s,2),'return',returnedAt);

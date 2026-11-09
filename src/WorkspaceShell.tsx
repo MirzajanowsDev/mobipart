@@ -5,7 +5,7 @@ import {design} from './designTokens';
 import {Icon,useTheme} from './ui';
 
 const items=[
- ['Главная','Главная','home'],['Продажи','Продажи','bag'],['Товары','Товары','box'],
+ ['Главная','Главная','home'],['Продажи','Продажи','bag'],['Возврат','Возврат','arrows'],['Товары','Товары','box'],
  ['Долги','Долги','arrows'],['Документы','Документы','box'],['Отчёты','Отчёты','chart'],['Ещё','Настройки','more'],
 ];
 export function WorkspaceShell({children,page,onNavigate,admin,storeName,address,login,offline,branches,currentBranch,onSwitchBranch}:{branches:Branch[];currentBranch?:string;onSwitchBranch:(id:string)=>void;children:React.ReactNode;page:string;onNavigate:(page:string)=>void;admin:boolean;storeName:string;address?:string;login:string;offline:boolean}){

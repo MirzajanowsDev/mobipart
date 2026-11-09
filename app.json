@@ -4,7 +4,7 @@
     "slug": "mobipart",
     "version": "1.1.5",
     "orientation": "portrait",
-    "icon": "./assets/market-icon.png",
+    "icon": "./assets/mobipart-app-icon.png",
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true
@@ -29,7 +29,7 @@
       ]
     },
     "web": {
-      "favicon": "./assets/market-favicon.png"
+      "favicon": "./assets/mobipart-app-icon.png"
     },
     "plugins": [
       "expo-sqlite",

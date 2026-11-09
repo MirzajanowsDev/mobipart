@@ -13,5 +13,8 @@ input:focus,textarea:focus{border-color:var(--crm-green)!important}
 input[aria-invalid=true],textarea[aria-invalid=true]{border-color:var(--crm-red)!important;background-color:var(--crm-error)!important}
 ::selection{background:var(--crm-mint);color:var(--crm-ink)}
 *{scrollbar-width:thin;scrollbar-color:var(--crm-muted) transparent}
+@media(pointer:coarse){
+ #crm-main-scroll,#crm-form-scroll{overscroll-behavior-y:contain}
+}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:0.01ms!important;transition-duration:0.01ms!important;scroll-behavior:auto!important}}
 @media(forced-colors:active){[role=button],[role=tab],input{border:1px solid ButtonText!important}}

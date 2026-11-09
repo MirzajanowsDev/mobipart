@@ -10,8 +10,20 @@ test('selective discount applies only to the chosen product and is stored in its
  const s=sell(),sale=s.movements.find(m=>m.id==='sale')!;
  assert.equal(sale.revenue,30003);assert.equal(sale.discount,10000);assert.equal(lineTotal(sale.lines![0]),20003);assert.equal(lineTotal(sale.lines![1]),10000);assert.equal(totals(s).profit,14003);
  const r=saleReceipt(s,'sale');assert.equal(r.total,30003);assert.equal(r.discount,10000);
- const html=receiptHTML(r);assert.match(html,/Скидка/);assert.match(html,/33,33/);assert.match(html,/200,03/);
- assert.match(receiptHTML(r,{showDiscount:false}),/33,33/);
+ const html=receiptHTML(r);assert.doesNotMatch(html.split('class="summary"')[0],/Скидка|33,33/);
+ assert.match(html.split('class="summary"')[1],/Скидка/);assert.match(html,/300,03/);
+ assert.match(receiptHTML(r,{showDiscount:false}).split('class="summary"')[1],/Скидка/);
+});
+test('a higher sale price is stored in the receipt and profit while the catalog price stays unchanged',()=>{
+ const s=fixture(),command={type:'sale',lines:[{productId:'a',qty:2,price:13000}],paid:26000,contactId:'',due:''} as const;
+ const sold=apply(s,{...command,lines:[...command.lines]},'raised',at);
+ assert.equal(sold.products.find(p=>p.id==='a')?.price,10001);
+ assert.equal(sold.movements[0].lines?.[0].price,13000);
+ assert.equal(totals(sold).profit,18000);
+ assert.doesNotMatch(receiptHTML(saleReceipt(sold,'raised')),/Скидка/);
+ assert.equal(saleReturnQuote(sold,sold.movements[0],[{productId:'a',qty:1}]).refund,13000);
+ assert.throws(()=>apply(s,{...command,lines:[{productId:'a',qty:2,price:9000}]},'too-low',at),/ниже каталожной/);
+ assert.throws(()=>apply(s,{...command,lines:[{...command.lines[0],discountPercent:1000}]},'discounted',at),/скидка не применяется/);
 });
 test('repeated partial returns refund each product net of its own discount down to the last cent',()=>{
  let s=sell();const amounts=[];

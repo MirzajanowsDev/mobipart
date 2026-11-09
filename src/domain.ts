@@ -1,8 +1,10 @@
+import {validDollarRate} from './currency.ts';
+
 export type Product = { id: string; name: string; code: string; article?: string; category: string; price: number; cost: number; stock: number; minimum: number; unit?: string; photoUri?: string; archived?:boolean; archivedAt?:string; receivedCost?:number };
 export type Contact = { id: string; name: string; phone: string; note: string; whatsappConsent?:boolean; consentAt?:string; archived?:boolean; archivedAt?:string };
-export type Debt = { id: string; contactId: string; side: 'receivable' | 'payable'; total: number; paid: number; due: string; dueTime?:string; paused: boolean; source: string; customerName?: string };
+export type Debt = { id: string; contactId: string; supplierId?:string; side: 'receivable' | 'payable'; total: number; paid: number; due: string; dueTime?:string; paused: boolean; source: string; customerName?: string };
 export type DocumentLine = {productId:string; name:string; qty:number; price:number; cost:number; unit?:string;discount?:number;discountPercent?:number};
-export type Movement = { id: string; at: string; title: string; kind: 'sale'|'purchase'|'expense'|'payment'|'opening'|'return'; saleId?:string; returnRevision?:number; debtReduction?:number; cash: number; revenue: number; cogs: number; expense: number; category: string; discount?:number; discountPercent?:number; paymentMethod?:'cash'|'transfer'; debtId?: string; contactId?:string; side?:Debt['side']; amount?:number; lines?:DocumentLine[]; customerName?:string; documentNumber?:string; documentEnabled?:boolean; sellerEmail?:string; sellerLogin?:string; voided?:boolean; voidedAt?:string; expenseHistory?:{changedAt:string;at:string;amount:number;category:string;note:string}[] };
+export type Movement = { id: string; at: string; title: string; kind: 'sale'|'purchase'|'expense'|'payment'|'opening'|'return'; stockDocument?:'supplierReceipt'|'branchTransferSend'|'branchTransferAccept'; saleId?:string; returnPricing?:'line'|'legacy'; returnRevision?:number; debtReduction?:number; cash: number; revenue: number; cogs: number; expense: number; category: string; discount?:number; discountPercent?:number; paymentMethod?:'cash'|'transfer'; debtId?: string; contactId?:string; side?:Debt['side']; amount?:number; lines?:DocumentLine[]; customerName?:string; documentNumber?:string; documentEnabled?:boolean; sellerEmail?:string; sellerLogin?:string; voided?:boolean; voidedAt?:string; expenseHistory?:{changedAt:string;at:string;amount:number;category:string;note:string}[] };
 export function movementDisplayTitle(movement:Pick<Movement,'title'|'documentNumber'>):string{
  if(!movement.documentNumber)return movement.title;
  return movement.title.toLocaleLowerCase().includes(movement.documentNumber.trim().toLocaleLowerCase())?movement.title:`${movement.documentNumber} · ${movement.title}`;
@@ -12,9 +14,13 @@ export type Activity={id:number;at:string;actorId:string|null;actorLabel:string;
 export type Draft = {id:string;kind:'payment'|'receipt';at:string;expiresAt:string;authorLogin:string;values:Record<string,string>;cart:Record<string,number>};
 export const defaultReceiptPhone='0773021111, 0553024111';
 export type ReceiptDetails={address:string;instagram:string;phone?:string};
-export type Store = { version: 1; name: string; products: Product[]; contacts: Contact[]; debts: Debt[]; movements: Movement[]; processed: string[]; activity?:Activity[];drafts?:Draft[];receiptDetails?:ReceiptDetails };
+export type Supplier={id:string;name:string;phone:string};
+export type StockQuantity={productId:string;qty:number};
+export type Store = { version: 1; name: string; products: Product[]; contacts: Contact[]; debts: Debt[]; movements: Movement[]; processed: string[]; activity?:Activity[];drafts?:Draft[];receiptDetails?:ReceiptDetails;suppliers?:Supplier[];dollarRate?:number };
 export type Command =
+ | {type:'contactImport';contacts:Pick<Contact,'name'|'phone'|'note'>[]}
  | {type:'storeName';name:string;expected:string}
+ | {type:'dollarRate';rate:number;expected:number|null}
  | {type:'receiptDetails';address:string;instagram:string;phone?:string;expected:ReceiptDetails}
  | {type:'draftSave';draftId?:string;expectedDraft?:Draft;kind:Draft['kind'];values:Record<string,string>;cart:Record<string,number>}
  | {type:'draftDelete';draftId:string}
@@ -25,8 +31,12 @@ export type Command =
  | { type: 'contact'; contact: Contact }
  | { type: 'contactUpdate'; contact:Pick<Contact,'id'|'name'|'phone'|'note'>; expectedContact:Contact }
  | { type: 'contactDelete'; contactId:string; expectedContact:Contact }
- | { type: 'sale'; draftId?:string; expectedTotal?:number; lines: { productId: string; qty: number;discountPercent?:number }[]; paid: number; discount?:number; discountPercent?:number; paymentMethod?:'cash'|'transfer'; contactId: string; due: string; dueTime?:string; customerName?:string; documentEnabled?:boolean; sellerEmail?:string; sellerLogin?:string }
- | { type: 'saleReturn'; saleId:string; expectedMovement:Movement; expectedDebt?:Debt; lines:{productId:string;qty:number}[]; paymentMethod:'cash'|'transfer' }
+ | { type: 'sale'; draftId?:string; expectedTotal?:number; lines: { productId: string; qty: number;price?:number;discountPercent?:number }[]; paid: number; discount?:number; discountPercent?:number; paymentMethod?:'cash'|'transfer'; contactId: string; due: string; dueTime?:string; customerName?:string; documentEnabled?:boolean; sellerEmail?:string; sellerLogin?:string }
+ | { type: 'saleReturn'; saleId:string; expectedMovement:Movement; expectedDebt?:Debt; lines:StockQuantity[]; paymentMethod:'cash'|'transfer'; returnContactId?:string }
+ | {type:'supplierAdd';name:string;phone:string}
+ | {type:'supplierReceipt';supplierId:string;lines:(StockQuantity&{cost:number;product?:Product})[];paid?:number;due?:string}
+ | {type:'branchTransferSend';lines:StockQuantity[]}
+ | {type:'branchTransferAccept';transferId:string}
  | { type: 'saleVoid'; saleId:string }
  | { type: 'saleUpdate'; saleId:string; expectedMovement:Movement; sale:Extract<Command,{type:'sale'}> }
  | { type: 'debtUpdate'; debtId:string; expectedDebt:Debt; contactId:string; customerName:string; amount:number; due:string; dueTime?:string }
@@ -34,6 +44,7 @@ export type Command =
  | { type: 'paymentUpdate'; paymentId:string; expectedMovement:Movement; amount:number; paymentMethod:'cash'|'transfer' }
  | { type: 'paymentVoid'; paymentId:string; expectedMovement:Movement }
  | { type: 'purchase'; productId: string; qty: number; cost: number; paid: number; contactId: string; due: string }
+ | { type: 'expenseVoid'; expenseId:string; expectedMovement:Movement }
  | { type: 'expenseUpdate'; expenseId:string; expectedMovement:Movement; amount:number; category:string; note:string; date:string }
  | { type: 'expense'; date?:string; amount: number; category: string; note: string; whatsappConsent?:boolean; consentAt?:string }
  | { type: 'debt'; contactId: string; customerName?:string; side: Debt['side']; amount: number; due: string; dueTime?:string }
@@ -59,6 +70,17 @@ export function periodStart(period:'week'|'month',today=day()) {
  const date=new Date(Date.UTC(year,month-1,datePart-6));
  return `${date.getUTCFullYear()}-${String(date.getUTCMonth()+1).padStart(2,'0')}-${String(date.getUTCDate()).padStart(2,'0')}`;
 }
+export type ReportPeriod='day'|'week'|'month'|'year';
+export function reportPeriodBounds(period:ReportPeriod,selected:string,today=day()){
+ const [year,month,date]=selected.split('-').map(Number),anchor=new Date(Date.UTC(year,month-1,date));
+ let start=new Date(anchor),end=new Date(anchor);
+ if(period==='week'){const offset=(anchor.getUTCDay()+6)%7;start.setUTCDate(anchor.getUTCDate()-offset);end=new Date(start);end.setUTCDate(start.getUTCDate()+6);}
+ if(period==='month'){start=new Date(Date.UTC(year,month-1,1));end=new Date(Date.UTC(year,month,0));}
+ if(period==='year'){start=new Date(Date.UTC(year,0,1));end=new Date(Date.UTC(year,11,31));}
+ const toDate=(value:Date)=>value.toISOString().slice(0,10);
+ const since=toDate(start),last=toDate(end);
+ return {since,until:today>=since&&today<last?today:last};
+}
 function assert(ok: unknown, message: string): asserts ok { if (!ok) throw Error(message); }
 function nonnegative(n: number) { assert(Number.isSafeInteger(n)&&n>=0&&n<=100_000_000_000, 'Некорректная сумма'); }
 function positive(n: number) { nonnegative(n); assert(n>0,'Сумма должна быть больше нуля'); }
@@ -73,7 +95,7 @@ export function totals(s: Store, since = '', until = day()) {
 export function productReceivedCost(s:Store,p:Product):number{
  return p.receivedCost??(p.stock*p.cost+s.movements.filter(m=>(m.kind==='sale'||m.kind==='return')&&!m.voided).reduce((sum,m)=>sum+(m.kind==='return'?-1:1)*(m.lines||[]).filter(l=>l.productId===p.id).reduce((n,l)=>n+l.qty*l.cost,0),0));
 }
-export function saleReturnLines(s:Store,sale:Movement):DocumentLine[]{
+export function saleReturnLines(s:Pick<Store,'movements'>,sale:Movement):DocumentLine[]{
  const returns=s.movements.filter(m=>m.kind==='return'&&!m.voided&&m.saleId===sale.id);
  return (sale.lines||[]).map(l=>{const returned=returns.flatMap(m=>m.lines||[]).filter(r=>r.productId===l.productId);return {...l,qty:l.qty-returned.reduce((sum,r)=>sum+r.qty,0),...(l.discount!==undefined?{discount:l.discount-returned.reduce((sum,r)=>sum+(r.discount||0),0)}:{})};}).filter(l=>l.qty>0);
 }
@@ -88,7 +110,7 @@ export function saleReturnQuote(s:Store,sale:Movement,selection:{productId:strin
  const previousValue=prior.reduce((sum,m)=>sum-m.revenue,0);
  const previousSubtotal=prior.reduce((sum,m)=>sum+(m.lines||[]).reduce((n,l)=>n+l.qty*l.price,0),0);
  const selectedSubtotal=lines.reduce((sum,l)=>sum+l.qty*l.price,0);
- const selective=sale.lines!.some(l=>l.discount!==undefined);
+ const selective=sale.lines!.some(l=>l.discount!==undefined)&&prior.every(m=>m.returnPricing==='line');
  const amount=selective?lines.reduce((sum,line)=>{
   const original=sale.lines!.find(l=>l.productId===line.productId)!;
   const returned=prior.reduce((sum,m)=>sum+(m.lines||[]).filter(l=>l.productId===line.productId).reduce((n,l)=>n+l.qty,0),0);
@@ -99,7 +121,8 @@ export function saleReturnQuote(s:Store,sale:Movement,selection:{productId:strin
  assert(!sale.debtId||linked,'Долг продажи не найден');
  const outstanding=linked?linked.total-linked.paid:0;
  const debtReduction=Math.min(outstanding,amount),refund=amount-debtReduction;
- return {lines,amount,refund,debtReduction,cost:lines.reduce((sum,l)=>sum+l.qty*l.cost,0)};
+ if(!selective)for(const line of lines){delete line.discount;delete line.discountPercent;}
+ return {lines,amount,refund,debtReduction,pricing:selective?'line' as const:'legacy' as const,cost:lines.reduce((sum,l)=>sum+l.qty*l.cost,0)};
 }
 export function storeReport(s:Store,since='',until=day()){
  const active=s.movements.filter(m=>!m.voided&&day(new Date(m.at))<=until);
@@ -109,28 +132,17 @@ export function storeReport(s:Store,since='',until=day()){
  const received=period.filter(m=>m.kind==='sale'||m.kind==='return'||(m.kind==='payment'&&(m.side||debts.get(m.debtId||'')?.side)==='receivable'));
  const salesReceived=received.reduce((sum,m)=>sum+m.cash,0);
  const openingDebtReceived=received.filter(m=>m.kind==='payment'&&!saleByDebt.has(m.debtId||'')).reduce((sum,m)=>sum+m.cash,0);
- const eventsBySale=new Map<string,Movement[]>();
- for(const m of active){const saleId=m.kind==='return'?m.saleId:m.kind==='payment'?saleByDebt.get(m.debtId||'')?.id:undefined;if(saleId){const events=eventsBySale.get(saleId)||[];events.push(m);eventsBySale.set(saleId,events);}}
- let grossProfit=0;
- for(const sale of active.filter(m=>m.kind==='sale')){
-  const events=eventsBySale.get(sale.id)||[];
-  const cumulative=(before:boolean)=>{
-   if(before&&day(new Date(sale.at))>=since)return 0;
-   const included=events.filter(m=>!before||day(new Date(m.at))<since);
-   const returns=included.filter(m=>m.kind==='return');
-   const revenue=sale.revenue+returns.reduce((sum,m)=>sum+m.revenue,0),cost=sale.cogs+returns.reduce((sum,m)=>sum+m.cogs,0);
-   const paid=sale.cash+included.reduce((sum,m)=>sum+m.cash,0);
-   return paid-(revenue===0?cost:Math.round(cost*Math.min(paid,revenue)/revenue));
-  };
-  grossProfit+=cumulative(false)-cumulative(true);
- }
+ const sales=period.filter(m=>m.kind==='sale'||m.kind==='return');
+ const salesRevenue=sales.reduce((sum,m)=>sum+m.revenue,0);
+ const grossProfit=sales.reduce((sum,m)=>sum+m.revenue-m.cogs,0);
+ const salesOnCredit=sales.reduce((sum,m)=>sum+(m.kind==='sale'?Math.max(0,m.revenue-m.cash):0),0);
  const goodsReceived=s.products.reduce((sum,p)=>sum+productReceivedCost(s,p),0);
  const customerDebt=s.debts.filter(d=>d.side==='receivable').reduce((sum,d)=>sum+d.total-d.paid,0);
  const expenses=period.reduce((sum,m)=>sum+m.expense,0);
  const cashIn=period.reduce((sum,m)=>sum+Math.max(0,m.cash),0),cashOut=period.reduce((sum,m)=>sum+Math.max(0,-m.cash),0);
  const stockValue=s.products.filter(p=>!p.archived).reduce((sum,p)=>sum+p.stock*p.price,0);
  const stockCost=s.products.filter(p=>!p.archived).reduce((sum,p)=>sum+p.stock*p.cost,0);
- return {stockCost,stockValue,goodsReceived,customerDebt,arrival:goodsReceived-customerDebt,salesReceived,openingDebtReceived,grossProfit,expenses,netProfit:grossProfit-expenses,cashIn,cashOut,turnover:cashIn+cashOut,cashBalance:cashIn-cashOut};
+ return {stockCost,stockValue,goodsReceived,customerDebt,arrival:goodsReceived-customerDebt,salesReceived,salesRevenue,salesOnCredit,openingDebtReceived,grossProfit,expenses,netProfit:grossProfit-expenses,cashIn,cashOut,turnover:cashIn+cashOut,cashBalance:cashIn-cashOut};
 }
 export function apply(state: Store, command: Command, id: string, at: string): Store {
  assert(id.length>0,'Нет идентификатора операции');
@@ -153,6 +165,12 @@ export function apply(state: Store, command: Command, id: string, at: string): S
  case 'storeName': {
   const name=command.name.trim();assert(name.length>0&&name.length<=80,'Введите название магазина до 80 символов');assert(s.name===command.expected,'Название магазина изменилось. Обновите данные.');s.name=name;break;
  }
+ case 'dollarRate': {
+  assert(validDollarRate(command.rate),'Введите курс от 0,01 до 1 000 сом за доллар');
+  assert((s.dollarRate??null)===command.expected,'Курс изменился. Обновите данные.');
+  s.dollarRate=command.rate;
+  break;
+ }
  case 'receiptDetails': {
   assert(command.address.trim().length<=200&&command.instagram.trim().length<=100&&(command.phone?.trim().length??0)<=100,'Проверьте реквизиты магазина');
   const current=s.receiptDetails||{address:'',instagram:''};
@@ -163,7 +181,7 @@ export function apply(state: Store, command: Command, id: string, at: string): S
   const original=command.draftId?s.drafts.find(d=>d.id===command.draftId):undefined;
   if(command.draftId){assert(original,'Черновик удалён или срок хранения истёк');assert(JSON.stringify(original)===JSON.stringify(command.expectedDraft),'Операция изменилась. Откройте её заново.');assert(original.kind===command.kind,'Неверный тип черновика');}
   const allowed=['paid','amount','debtId','paymentMethod','discountPercent','contactId','customerName','due','dueTime','documentEnabled'];
-  assert(Object.entries(command.values).every(([key,value])=>(allowed.includes(key)||(key.startsWith('lineDiscount:')&&key.length<=141))&&typeof value==='string'&&value.length<=512),'Некорректный черновик');
+  assert(Object.entries(command.values).every(([key,value])=>(allowed.includes(key)||((key.startsWith('lineDiscount:')||key.startsWith('linePrice:'))&&key.length<=141))&&typeof value==='string'&&value.length<=512),'Некорректный черновик');
   Object.values(command.cart).forEach(quantity);
   assert(s.drafts!.length<200||original,'Не больше 200 черновиков');
   s.drafts=s.drafts!.filter(d=>d.id!==original?.id);
@@ -182,6 +200,7 @@ export function apply(state: Store, command: Command, id: string, at: string): S
  }
  case 'debtUpdate': case 'debtVoid': {
   const d=s.debts.find(d=>d.id===command.debtId);assert(d,'Долг не найден');
+  assert(command.type!=='debtUpdate'||!d.supplierId,'Долг поставщика связан с накладной');
   assert(JSON.stringify(d)===JSON.stringify(command.expectedDebt),'Долг изменился. Откройте его заново.');
   const origin=s.movements.find(m=>m.debtId===d.id&&(m.kind==='opening'||m.kind==='sale'||m.kind==='purchase')&&!m.voided);assert(origin,'Операция долга не найдена');
   if(command.type==='debtVoid'){
@@ -254,13 +273,15 @@ export function apply(state: Store, command: Command, id: string, at: string): S
   assert(command.lines.length>0,'Добавьте товар в корзину');nonnegative(command.paid);
   if(command.contactId)contact(command.contactId);
   const customerName=command.customerName?.trim()||s.contacts.find(c=>c.id===command.contactId)?.name||'';assert(customerName.length<=120,'Имя покупателя: не больше 120 символов');
-  const documentNumber='ПР-'+String(s.movements.filter(m=>m.kind==='sale').length+1).padStart(6,'0');
-  const quantities=new Map<string,number>(),rates=new Map<string,number>(),selective=command.lines.some(l=>l.discountPercent!==undefined);
-  for(const l of command.lines){quantity(l.qty);const rate=l.discountPercent||0;nonnegative(rate);assert(rate<=10000,'Скидка не может превышать 100%');assert(!rates.has(l.productId)||rates.get(l.productId)===rate,'Разные скидки одного товара');rates.set(l.productId,rate);quantities.set(l.productId,(quantities.get(l.productId)||0)+l.qty);}
+  const quantities=new Map<string,number>(),rates=new Map<string,number>(),prices=new Map<string,number|undefined>(),selective=command.lines.some(l=>l.discountPercent!==undefined);
+  for(const l of command.lines){quantity(l.qty);const rate=l.discountPercent||0;nonnegative(rate);assert(rate<=10000,'Скидка не может превышать 100%');assert(!rates.has(l.productId)||rates.get(l.productId)===rate,'Разные скидки одного товара');rates.set(l.productId,rate);assert(!prices.has(l.productId)||prices.get(l.productId)===l.price,'Разные цены одного товара');prices.set(l.productId,l.price);quantities.set(l.productId,(quantities.get(l.productId)||0)+l.qty);}
   let gross=0,cost=0;const lines:DocumentLine[]=[];
-  for(const [pid,qty] of quantities){const p=s.products.find(x=>x.id===pid);assert(p,'Товар не найден');assert(!p.archived,'Товар убран из каталога: '+p.name);assert(p.stock>=qty,'Недостаточно товара: '+p.name);gross+=p.price*qty;cost+=p.cost*qty;lines.push({productId:pid,name:p.name,qty,price:p.price,cost:p.cost,unit:p.unit||'шт.',...(selective?{discountPercent:rates.get(pid)||0,discount:Math.round(p.price*qty*(rates.get(pid)||0)/10000)}:{})});p.stock-=qty;}
+  for(const [pid,qty] of quantities){const p=s.products.find(x=>x.id===pid);assert(p,'Товар не найден');assert(!p.archived,'Товар убран из каталога: '+p.name);assert(p.stock>=qty,'Недостаточно товара: '+p.name);const price=prices.get(pid)??p.price,rate=rates.get(pid)||0;nonnegative(price);assert(price>=p.price,'Цена ниже каталожной');assert(price===p.price||(!rate&&!command.discountPercent&&(selective||!command.discount)),'Для повышенной цены скидка не применяется');gross+=price*qty;cost+=p.cost*qty;lines.push({productId:pid,name:p.name,qty,price,cost:p.cost,unit:p.unit||'шт.',...(selective?{discountPercent:rate,discount:Math.round(price*qty*rate/10000)}:{})});p.stock-=qty;}
   positive(gross);nonnegative(cost);const discount=selective?lines.reduce((sum,l)=>sum+(l.discount||0),0):command.discount??0;nonnegative(discount);assert(discount<=gross,'Скидка не может быть больше суммы товаров');if(selective){assert(!command.discountPercent,'Нельзя совмещать общую и выборочную скидку');assert(command.discount===undefined||command.discount===discount,'Сумма скидки не совпадает со строками');}else if(command.discountPercent!==undefined){nonnegative(command.discountPercent);assert(command.discountPercent<=10000,'Скидка не может превышать 100%');assert(discount===Math.round(gross*command.discountPercent/10000),'Сумма скидки не совпадает с процентом');}const total=gross-discount;positive(total);assert(command.expectedTotal===undefined||command.expectedTotal===total,'Цена товара изменилась. Обновите корзину перед оплатой.');assert(command.paid<=total,'Оплата больше суммы продажи со скидкой');
-  if(command.paid<total)debt('receivable',command.contactId,total-command.paid,command.due,documentNumber,customerName,true,command.dueTime);
+  const inDebt=command.paid<total;
+  const sequence=inDebt?s.movements.reduce((max,m)=>Math.max(max,Number(m.documentNumber?.match(/^ДЛ-(\d+)$/)?.[1]||0)),0):s.movements.filter(m=>m.kind==='sale').length;
+  const documentNumber=(inDebt?'ДЛ-':'ПР-')+String(sequence+1).padStart(6,'0');
+  if(inDebt)debt('receivable',command.contactId,total-command.paid,command.due,documentNumber,customerName,true,command.dueTime);
   record({kind:'sale',title:'Продажа · '+[...quantities.values()].reduce((a,b)=>a+b,0)+' ед.',cash:command.paid,revenue:total,cogs:cost,discount,discountPercent:command.discountPercent,paymentMethod:command.paymentMethod||'cash',category:'Продажи',lines,contactId:command.contactId,customerName,documentNumber,documentEnabled:command.documentEnabled!==false,sellerEmail:command.sellerEmail,sellerLogin:command.sellerLogin,debtId:command.paid<total?id+'-debt':undefined});break;
  }
  case 'saleReturn': {
@@ -272,7 +293,7 @@ export function apply(state: Store, command: Command, id: string, at: string): S
   for(const line of quote.lines){const product=s.products.find(p=>p.id===line.productId);assert(product,'Товар продажи не найден');assert(product.stock+line.qty<=1_000_000,'Нельзя вернуть товар: превышен предел остатка');product.stock+=line.qty;}
   if(sale.debtId){const d=s.debts.find(d=>d.id===sale.debtId)!;d.total-=quote.debtReduction;}
   sale.returnRevision=(sale.returnRevision||0)+1;
-  record({kind:'return',title:'Возврат · '+(sale.documentNumber||sale.title),saleId:sale.id,debtId:sale.debtId,contactId:sale.contactId,customerName:sale.customerName,category:'Возвраты',paymentMethod:command.paymentMethod,lines:quote.lines,revenue:-quote.amount||0,cogs:-quote.cost||0,cash:-quote.refund||0,debtReduction:quote.debtReduction});break;
+  record({kind:'return',title:'Возврат · '+(sale.documentNumber||sale.title),saleId:sale.id,returnPricing:quote.pricing,debtId:sale.debtId,contactId:sale.contactId,customerName:sale.customerName,category:'Возвраты',paymentMethod:command.paymentMethod,lines:quote.lines,revenue:-quote.amount||0,cogs:-quote.cost||0,cash:-quote.refund||0,debtReduction:quote.debtReduction});break;
  }
  case 'saleVoid': {
   const sale=s.movements.find(x=>x.id===command.saleId&&x.kind==='sale');assert(sale,'Документ не найден');assert(!sale.voided,'Документ уже аннулирован');
@@ -296,9 +317,11 @@ export function apply(state: Store, command: Command, id: string, at: string): S
   if(command.date)date(command.date);
   record({kind:'expense',title:command.note.trim()||command.category.trim(),cash:-command.amount,expense:command.amount,category:command.category.trim(),...(command.date?{at:command.date+'T12:00:00+06:00'}:{})});break;
  }
+ case 'expenseVoid':
  case 'expenseUpdate': {
   const m=s.movements.find(m=>m.id===command.expenseId&&m.kind==='expense'&&!m.voided);assert(m,'Расход не найден');
   assert(JSON.stringify(m)===JSON.stringify(command.expectedMovement),'Операция изменилась. Откройте её заново.');
+  if(command.type==='expenseVoid'){Object.assign(m,{voided:true,voidedAt:at});break;}
   positive(command.amount);date(command.date);assert(command.category.trim(),'Введите категорию');assert(command.note.trim().length<=200&&command.category.trim().length<=100,'Слишком длинный комментарий или категория');
   m.expenseHistory=[...(m.expenseHistory||[]),{changedAt:at,at:m.at,amount:m.expense,category:m.category,note:m.title}];
   Object.assign(m,{at:command.date+'T12:00:00+06:00',expense:command.amount,cash:-command.amount,category:command.category.trim(),title:command.note.trim()||command.category.trim()});break;

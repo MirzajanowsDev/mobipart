@@ -8,3 +8,6 @@
 
 /manifest.json
   Cache-Control: no-cache
+
+/transfer-push.js
+  Cache-Control: no-cache

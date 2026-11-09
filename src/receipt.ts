@@ -3,9 +3,24 @@ import {defaultReceiptPhone,saleReturnLines,lineTotal} from './domain.ts';
 import type {Store,DocumentLine,Movement} from './domain';
 
 export const receiptAdministrator='Mobipart';
+export const saleDocumentTitle=(number:string)=>number.startsWith('ДЛ-')?'Долговой документ':'Товарный чек';
 export const hasSaleDocument=(sale:Movement)=>sale.kind==='sale'&&!sale.voided&&sale.documentEnabled!==false;
 
-export type Receipt={returnedAmount?:number;refundedAmount?:number;returnedLines?:DocumentLine[];number:string;at:string;asOf:string;storeName:string;address:string;instagram:string;phone?:string;sellerEmail?:string;sellerLogin?:string;customerName:string;customerDebt?:number;lines:DocumentLine[];subtotal:number;discount:number;discountPercent:number;total:number;paid:number;initialPaid:number;subsequentPaid:number;paymentMethod:'cash'|'transfer';cashPaid:number;transferPaid:number;remaining:number;due:string;dueTime?:string;status:string};
+export type Receipt={stockDocument?:{title:string;party:string;showAmounts:boolean;source?:string;refund?:number;debtReduction?:number};returnedAmount?:number;refundedAmount?:number;returnedLines?:DocumentLine[];number:string;at:string;asOf:string;storeName:string;address:string;instagram:string;phone?:string;sellerEmail?:string;sellerLogin?:string;customerName:string;customerDebt?:number;lines:DocumentLine[];subtotal:number;discount:number;discountPercent:number;total:number;paid:number;initialPaid:number;subsequentPaid:number;paymentMethod:'cash'|'transfer';cashPaid:number;transferPaid:number;remaining:number;due:string;dueTime?:string;status:string};
+export function stockReceipt(store:Store,m:Movement):Receipt{
+ const returning=m.kind==='return',supplier=m.stockDocument==='supplierReceipt';
+ const lines=m.lines||[],subtotal=lines.reduce((total,line)=>total+lineTotal(line),0);
+ const sale=returning?store.movements.find(item=>item.id===m.saleId):undefined;
+ const supplierDebt=supplier?store.debts.find(debt=>debt.id===m.debtId):undefined;
+ return {number:m.documentNumber||(returning?'ВЗ-':'ФП-')+m.id.replace(/-/g,'').slice(0,12).toUpperCase(),
+  at:m.at,asOf:m.at,storeName:store.name,address:store.receiptDetails?.address||'',instagram:store.receiptDetails?.instagram||'',
+  phone:store.receiptDetails?.phone??defaultReceiptPhone,lines,subtotal,total:returning?-m.revenue:subtotal,
+  discount:0,discountPercent:0,customerName:m.customerName||'',paid:supplier?-m.cash:0,initialPaid:supplier?-m.cash:0,subsequentPaid:0,cashPaid:0,transferPaid:0,
+  remaining:supplier?m.amount??0:0,due:supplierDebt?.due||'',paymentMethod:m.paymentMethod||'cash',status:'',
+  stockDocument:{title:returning?'Документ возврата':supplier?'Номенклатурная накладная':'Межфилиальная передача',
+   party:returning?'Клиент: '+(m.customerName||'не указан'):supplier?'Поставщик: '+(m.customerName||'не указан'):m.title,
+   showAmounts:returning||supplier,source:sale?.documentNumber,refund:returning?-m.cash:undefined,debtReduction:returning?m.debtReduction||0:undefined}};
+}
 export function saleReceipt(s:Store,saleId:string,asOf=new Date().toISOString()):Receipt{
  const sales=s.movements.filter(m=>m.kind==='sale'),index=sales.findIndex(m=>m.id===saleId),sale=sales[index];
  if(sale?.voided)throw Error('Документ аннулирован.');
@@ -34,26 +49,67 @@ export const receiptEscape=(v:unknown)=>String(v).replace(/[&<>"']/g,c=>({'&':'&
 export const receiptMoney=(n:number)=>(n/100).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2});
 export const receiptDate=(iso:string)=>new Intl.DateTimeFormat('ru-RU',{timeZone:'Asia/Bishkek',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(iso));
 
+export function saleReceiptDisplay(r:Receipt){
+ const returned=new Map<string,number>();
+ for(const line of r.returnedLines||[])returned.set(line.productId,(returned.get(line.productId)||0)+line.qty);
+ const lines=r.lines.map(line=>({...line,qty:line.qty-(returned.get(line.productId)||0)})).filter(line=>line.qty>0);
+ const subtotal=lines.reduce((sum,line)=>sum+line.qty*line.price,0);
+ const status=returned.size&&r.total===0?'Закрыто':r.remaining===0?'':r.paid===0?'В долг':'Частичная оплата';
+ return {lines,subtotal,discount:subtotal-r.total,status};
+}
+
+function stockReceiptHTML(r:Receipt,width?:58|80){
+ const document=r.stockDocument!,e=receiptEscape,m=receiptMoney;
+ const contacts=`${r.address?`<div>Адрес: ${e(r.address)}</div>`:''}${r.phone?`<div>Телефон: ${e(r.phone)}</div>`:''}${r.instagram?`<div>Instagram: ${e(r.instagram)}</div>`:''}`;
+ return `<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>${e(r.number)}</title><style>
+ @page{${width?'margin:2mm':'size:A4 portrait;margin:16mm 10mm'}}body{margin:0;font: ${width?(width===58?'8':'9'):'11'}pt Arial,sans-serif;color:#111;${width?`max-width:${width-5}mm;overflow-wrap:anywhere`:''}}.ticket{display:flex;justify-content:space-between;gap:2mm}.ticket time{text-align:right}footer{margin-top:3mm}table{width:100%;border-collapse:collapse}th,td{border:1px solid #888;padding:4px;text-align:left;overflow-wrap:anywhere}tr{break-inside:avoid}
+ ${width?'h2{font-size:1.25em}.ticket>*{min-width:0}table{table-layout:fixed}th,td{padding:2px}th:first-child{width:50%}':''}
+ </style></head><body><strong>${e(r.storeName)}</strong><h2>${e(document.title)}</h2>
+ <p class="ticket"><strong>№ ${e(r.number)}</strong><time>${e(receiptDate(r.at))}</time></p><p>${e(document.party)}</p>
+ ${width?'':contacts}${document.source?`<p>Продажа: ${e(document.source)}</p>`:''}
+ <table><thead><tr><th>Товар</th><th>Количество</th>${document.showAmounts?'<th>Сумма, сом</th>':''}</tr></thead><tbody>
+ ${r.lines.map(line=>`<tr><td>${e(line.name)}</td><td>${e(line.qty)} ${e(line.unit||'шт.')}</td>${document.showAmounts?`<td>${m(lineTotal(line))}</td>`:''}</tr>`).join('')}</tbody></table>
+ ${document.refund!==undefined&&r.subtotal>r.total?`<p>Скидка исходной продажи: ${m(r.subtotal-r.total)} сом</p>`:''}
+ ${document.showAmounts?`<p><strong>Итого: ${m(r.total)} сом</strong></p>`:''}
+ ${r.remaining&&document.refund===undefined?`<p>Оплачено при приёмке: ${m(r.initialPaid)} сом</p><p>В долг по накладной: ${m(r.remaining)} сом${r.due?` · срок оплаты: ${e(r.due)}`:''}</p>`:''}
+ ${document.refund!==undefined?`<p>Возвращено денег: ${m(document.refund)} сом · долг уменьшен на ${m(document.debtReduction||0)} сом</p>`:''}
+ ${width?`<footer>${contacts}</footer>`:''}</body></html>`;
+}
+
 /** No external resources or scripts. Text is escaped, prices and units are sale snapshots. */
 export function receiptHTML(r:Receipt,{showDiscount=true}:{showDiscount?:boolean}={}):string{
- const e=receiptEscape,m=receiptMoney,selective=r.lines.some(l=>l.discount!==undefined);
+ if(r.stockDocument)return stockReceiptHTML(r);
+ const e=receiptEscape,m=receiptMoney,d=saleReceiptDisplay(r),withDiscount=showDiscount||r.lines.some(l=>l.discount!==undefined);
  return `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${e(r.number)}</title><style>
- @page{size:A4 portrait;margin:16mm 14mm}*{box-sizing:border-box}body{-webkit-print-color-adjust:exact;print-color-adjust:exact;margin:0;width:75%;font-family:Arial,'DejaVu Sans',sans-serif;font-size:9pt;line-height:1.3;color:#20263d;background:white}
+ @page{size:A4 portrait;margin:16mm 10mm}*{box-sizing:border-box}body{-webkit-print-color-adjust:exact;print-color-adjust:exact;margin:0;width:100%;font-family:Arial,'DejaVu Sans',sans-serif;font-size:9pt;line-height:1.3;color:#20263d;background:white}
  .top{display:flex;gap:5mm;align-items:flex-start;justify-content:space-between;border-bottom:1.5px solid #5665d8;padding-bottom:10.5px;margin-bottom:13.5px}.heading{flex:1;min-width:0}.brand{font-size:9pt;color:#5665d8;font-weight:bold;letter-spacing:.75px}h1{font-size:16.5pt;margin:5.25px 0 3px;font-weight:700}.meta{color:#59627b;font-size:8.5pt}.badge{display:inline-block;border:.75px solid #5665d8;padding:3px 9px;margin-top:7.5px;border-radius:3px;font-weight:bold;color:#303b82}.buyer{margin:0 0 13.5px;overflow-wrap:anywhere}
  table{border-collapse:collapse;width:100%;table-layout:fixed}thead{display:table-header-group}th{background:#eef0ff;color:#303b82;font-size:8.5pt;text-align:left;font-weight:bold}th,td{padding:3px 4px;border:1.5pt solid #111111;vertical-align:top;overflow-wrap:anywhere;word-wrap:break-word}tbody tr{break-inside:avoid;page-break-inside:avoid}.num{text-align:right;font-variant-numeric:tabular-nums}.center{text-align:center}.item-name{word-break:break-word}
  .summary{margin:15px 0 0 auto;width:64%;break-inside:avoid;page-break-inside:avoid}.summary td{border:0;padding:3px 0}.summary .total td{border-top:1.5px solid #5665d8;font-size:9.75pt;font-weight:bold;padding-top:5px}.summary .balance td{font-weight:bold;color:#303b82}.notes{width:46%;font-size:7.5pt;line-height:1.4;color:#59627b;overflow-wrap:anywhere;break-inside:avoid;page-break-inside:avoid}
- </style></head><body><div class="top"><div class="heading"><div class="brand">${e(r.storeName)}</div><h1>Товарный чек</h1><div class="meta">№ ${e(r.number)} · ${e(receiptDate(r.at))} · Валюта: сом</div><div class="badge">${e(r.status)}</div></div><div class="notes">Оплаты учтены на ${e(receiptDate(r.asOf))}.<br>${r.address?`Адрес: ${e(r.address)}<br>`:''}${r.phone?`Телефон: <b>${e(r.phone)}</b><br>`:""}${r.instagram?`Instagram: <b>${e(r.instagram)}</b><br>`:''}Товарный документ. Не является фискальным кассовым чеком.</div></div>
+ </style></head><body><div class="top"><div class="heading"><div class="brand">${e(r.storeName)}</div><h1>${saleDocumentTitle(r.number)}</h1><div class="meta">№ ${e(r.number)} · ${e(receiptDate(r.at))} · Валюта: сом</div>${d.status?`<div class="badge">${e(d.status)}</div>`:''}</div><div class="notes">Оплаты учтены на ${e(receiptDate(r.asOf))}.<br>${r.address?`Адрес: ${e(r.address)}<br>`:''}${r.phone?`Телефон: <b>${e(r.phone)}</b><br>`:""}${r.instagram?`Instagram: <b>${e(r.instagram)}</b><br>`:''}Спасибо за покупку!</div></div>
  <div class="buyer">Администратор: ${e(receiptAdministrator)}<br>Покупатель: ${r.customerName?e(r.customerName):'не указан'}<br>Наличные: ${m(r.cashPaid)} сом · Перевод: ${m(r.transferPaid)} сом</div>
- <table aria-label="Товары"><colgroup><col style="width:6%"><col style="width:${selective?26:34}%"><col style="width:10%"><col style="width:10%"><col style="width:16%">${selective?'<col style="width:14%">':''}<col style="width:${selective?18:24}%"></colgroup><thead><tr><th class="center">№</th><th>Название</th><th class="num">Кол-во</th><th class="center">Ед. изм.</th><th class="num">Цена, сом</th>${selective?'<th class="num">Скидка</th>':''}<th class="num">Общий зачёт, сом</th></tr></thead><tbody>${r.lines.map((l,i)=>`<tr><td class="center">${i+1}</td><td class="item-name">${e(l.name)}</td><td class="num">${e(l.qty)}</td><td class="center">${e(l.unit||'шт.')}</td><td class="num">${m(l.price)}</td>${selective?`<td class="num">${l.discount?e(((l.discountPercent||0)/100).toLocaleString('ru-RU'))+'%<br>−'+m(l.discount)+' сом':'—'}</td>`:''}<td class="num">${m(lineTotal(l))}</td></tr>`).join('')}</tbody></table>
- <table class="summary"><tbody>${showDiscount||selective?`<tr><td>Сумма товаров</td><td class="num">${m(r.subtotal)} сом</td></tr>${r.discount?`<tr><td>Скидка${r.discountPercent?` (${(r.discountPercent/100).toLocaleString('ru-RU')}%)`:''}</td><td class="num">−${m(r.discount)} сом</td></tr>`:''}`:''}${r.returnedLines?.length?`<tr><td>Возвращено товаров</td><td>${r.returnedLines.map(l=>e(l.name)+' × '+e(l.qty)).join('<br>')}</td></tr><tr><td>Стоимость возвратов</td><td class="num">−${m(r.returnedAmount||0)} сом</td></tr>`:''}<tr class="total"><td>Итого</td><td class="num">${m(r.total)} сом</td></tr><tr><td>Оплачено при продаже</td><td class="num">${m(r.initialPaid)} сом</td></tr>${r.subsequentPaid?`<tr><td>Погашено позже</td><td class="num">${m(r.subsequentPaid)} сом</td></tr>`:''}${r.refundedAmount?`<tr><td>Возвращено денег клиенту</td><td class="num">−${m(r.refundedAmount)} сом</td></tr>`:''}<tr><td>Всего оплачено</td><td class="num">${m(r.paid)} сом</td></tr><tr class="balance"><td>Долг по этому документу</td><td class="num">${m(r.remaining)} сом</td></tr>${r.customerDebt!==undefined?`<tr class="balance"><td>Общий долг контакта</td><td class="num">${m(r.customerDebt)} сом</td></tr>`:''}${r.remaining&&r.due?`<tr><td>Оплатить до</td><td class="num">${e(r.due.split('-').reverse().join('.'))}${r.dueTime?` в ${e(r.dueTime)}`:''}</td></tr>`:''}</tbody></table>
+ <table aria-label="Товары"><colgroup><col style="width:6%"><col style="width:40%"><col style="width:10%"><col style="width:10%"><col style="width:16%"><col style="width:18%"></colgroup><thead><tr><th class="center">№</th><th>Название</th><th class="num">Кол-во</th><th class="center">Ед. изм.</th><th class="num">Цена, сом</th><th class="num">Сумма, сом</th></tr></thead><tbody>${d.lines.map((l,i)=>`<tr><td class="center">${i+1}</td><td class="item-name">${e(l.name)}</td><td class="num">${e(l.qty)}</td><td class="center">${e(l.unit||'шт.')}</td><td class="num">${m(l.price)}</td><td class="num">${m(l.qty*l.price)}</td></tr>`).join('')}</tbody></table>
+ <table class="summary"><tbody>
+ ${withDiscount?`<tr><td>Сумма товаров</td><td class="num">${m(d.subtotal)} сом</td></tr>${d.discount?`<tr><td>Скидка${r.discountPercent&&!r.returnedLines?.length?` (${(r.discountPercent/100).toLocaleString('ru-RU')}%)`:''}</td><td class="num">−${m(d.discount)} сом</td></tr>`:''}`:''}
+ <tr class="total"><td>Итого</td><td class="num">${m(r.total)} сом</td></tr>
+ ${!r.refundedAmount?`<tr><td>Получено при продаже</td><td class="num">${m(r.initialPaid)} сом</td></tr>${r.subsequentPaid?`<tr><td>Погашено позже</td><td class="num">${m(r.subsequentPaid)} сом</td></tr>`:''}`:''}
+ <tr><td>Всего получено</td><td class="num">${m(r.paid)} сом</td></tr><tr class="balance"><td>Долг по этому документу</td><td class="num">${m(r.remaining)} сом</td></tr>${r.customerDebt!==undefined?`<tr class="balance"><td>Общий долг контакта</td><td class="num">${m(r.customerDebt)} сом</td></tr>`:''}${r.remaining&&r.due?`<tr><td>Оплатить до</td><td class="num">${e(r.due.split('-').reverse().join('.'))}${r.dueTime?` в ${e(r.dueTime)}`:''}</td></tr>`:''}</tbody></table>
  </body></html>`;
 }
 
 /** Compact, escaped receipt for thermal printers. The printer dialog controls paper feed. */
 export function thermalReceiptHTML(r:Receipt,width:58|80,{showDiscount=true}:{showDiscount?:boolean}={}):string{
- const e=receiptEscape,m=receiptMoney;
+ if(r.stockDocument)return stockReceiptHTML(r,width);
+ const e=receiptEscape,m=receiptMoney,d=saleReceiptDisplay(r);
  const row=(label:string,value:string)=>`<div class="row"><span>${e(label)}</span><strong>${value}</strong></div>`;
  return `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${e(r.number)}</title><style>
- @page{margin:0}*{box-sizing:border-box}body{margin:0;padding:3mm;width:${width}mm;max-width:100%;font:10pt/1.35 Arial,'DejaVu Sans',sans-serif;color:#000;background:#fff;overflow-wrap:anywhere}.center{text-align:center}.title{font-size:13pt;font-weight:bold}.meta{font-size:9pt}.sep{border-top:1px dashed #000;margin:3mm 0}.row{display:flex;justify-content:space-between;gap:2mm}.row strong{text-align:right;white-space:nowrap}.item{margin-bottom:2mm;break-inside:avoid}.item-name{font-weight:bold}.total{font-size:12pt;border-top:1px solid #000;padding-top:2mm}.foot{font-size:8pt;margin-top:3mm}
- </style></head><body><div class="center title">${e(r.storeName)}</div>${r.address?`<div class="center meta">${e(r.address)}</div>`:''}${r.phone?`<div class="center meta">Тел.: ${e(r.phone)}</div>`:''}${r.instagram?`<div class="center meta">Instagram: ${e(r.instagram)}</div>`:''}<div class="center">Товарный чек № ${e(r.number)}</div><div class="center meta">${e(receiptDate(r.at))}</div><div class="sep"></div>${r.customerName?`<div>Покупатель: ${e(r.customerName)}</div>`:''}${r.lines.map(l=>`<div class="item"><div class="item-name">${e(l.name)}</div>${row(`${l.qty} ${l.unit||'шт.'} × ${m(l.price)}`,m(lineTotal(l))+' сом')}${l.discount&&showDiscount?`<div class="meta">Скидка: ${e(((l.discountPercent||0)/100).toLocaleString('ru-RU'))}% · −${m(l.discount)} сом</div>`:''}</div>`).join('')}<div class="sep"></div>${showDiscount&&r.discount?row('Скидка','−'+m(r.discount)+' сом'):''}${r.returnedLines?.length?`${row('Возврат товаров','−'+m(r.returnedAmount||0)+' сом')}<div class="meta">${r.returnedLines.map(l=>e(l.name)+' × '+e(l.qty)).join('<br>')}</div>`:''}<div class="total">${row('Итого',m(r.total)+' сом')}</div>${row('Оплачено',m(r.paid)+' сом')}${row('Остаток долга',m(r.remaining)+' сом')}${r.refundedAmount?row('Возвращено денег',m(r.refundedAmount)+' сом'):''}${r.remaining&&r.due?`<div>Оплатить до: ${e(r.due)}${r.dueTime?' '+e(r.dueTime):''}</div>`:''}<div class="sep"></div><div class="center foot">${e(r.status)}<br>Товарный документ. Не является фискальным кассовым чеком.</div></body></html>`;
+ @page{margin:0}*{box-sizing:border-box}body{margin:0;padding:3mm;width:${width}mm;max-width:100%;font:${width===58?'8':'9'}pt/1.25 Arial,'DejaVu Sans',sans-serif;color:#000;background:#fff;overflow-wrap:anywhere}.center{text-align:center}.title{font-size:1.25em;font-weight:bold}.ticket{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,19mm);gap:1.5mm;align-items:start;margin-top:2mm}.ticket time{text-align:right}.buyer{margin-top:2mm}.sep{border-top:1px dashed #000;margin:3mm 0}.row{display:flex;justify-content:space-between;gap:1.5mm}.row>*{min-width:0}.row strong{text-align:right;flex-shrink:0;max-width:55%}.item{margin-bottom:2mm;break-inside:avoid}.item-name{font-weight:bold}.total{font-size:1.125em;border-top:1px solid #000;padding-top:2mm}.foot{font-size:7.5pt;margin-top:3mm}
+ </style></head><body><div class="center title">${e(r.storeName)}</div>
+ <div class="ticket"><strong>${saleDocumentTitle(r.number)} № ${e(r.number)}</strong><time>${e(receiptDate(r.at))}</time></div>
+ ${r.customerName?`<div class="buyer">Покупатель: ${e(r.customerName)}</div>`:''}<div class="sep"></div>
+ ${d.lines.map(l=>`<div class="item"><div class="item-name">${e(l.name)}</div><div>${e(l.qty)} ${e(l.unit||'шт.')} × ${m(l.price)} = <strong>${m(l.qty*l.price)} сом</strong></div></div>`).join('')}
+ <div class="sep"></div>${showDiscount&&d.discount?row('Скидка','−'+m(d.discount)+' сом'):''}<div class="total">${row('Итого',m(r.total)+' сом')}</div>
+ ${row('Получено',m(r.paid)+' сом')}${row('Остаток долга',m(r.remaining)+' сом')}${r.remaining&&r.due?`<div>Оплатить до: ${e(r.due)}${r.dueTime?' '+e(r.dueTime):''}</div>`:''}
+ <div class="sep"></div><div class="center foot">${e(d.status)}
+ ${r.address?`<div>Адрес: ${e(r.address)}</div>`:''}${r.phone?`<div>Тел.: ${e(r.phone)}</div>`:''}${r.instagram?`<div>Instagram: ${e(r.instagram)}</div>`:''}
+ <div>Спасибо за покупку!</div></div></body></html>`;
 }
