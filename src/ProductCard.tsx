@@ -6,9 +6,9 @@ import {ProductPhoto} from './ProductPhoto';
 import {ActionMenu,Icon,Label,type MenuAction,useTheme} from './ui';
 import {design} from './designTokens';
 
-type Props={product:Product;layout?:'list'|'grid';selling:boolean;returning?:boolean;admin:boolean;showStock?:boolean;showPhotos?:boolean;quantity:number;onAdd:(id:string,fromX:number,fromY:number)=>void;onEdit:(product:Product)=>void;onPurchase:(product:Product)=>void;onArchive:(product:Product,archived:boolean)=>void};
+type Props={product:Product;layout?:'list'|'grid';selling:boolean;returning?:boolean;admin:boolean;showStock?:boolean;showPhotos?:boolean;quantity:number;onAdd:(id:string,fromX:number,fromY:number)=>void;onEdit:(product:Product)=>void;onHistory:(product:Product)=>void;onPurchase:(product:Product)=>void;onArchive:(product:Product,archived:boolean)=>void};
 
-export const ProductCard=memo(function ProductCard({product:p,layout='list',selling,returning=false,admin,showStock=true,showPhotos=true,quantity,onAdd,onEdit,onPurchase,onArchive}:Props){
+export const ProductCard=memo(function ProductCard({product:p,layout='list',selling,returning=false,admin,showStock=true,showPhotos=true,quantity,onAdd,onEdit,onHistory,onPurchase,onArchive}:Props){
  const {format}=useCurrencyDisplay();
  const {C,styles}=useTheme();
  const {width}=useWindowDimensions();
@@ -16,7 +16,9 @@ export const ProductCard=memo(function ProductCard({product:p,layout='list',sell
  function handleAdd(e:GestureResponderEvent){onAdd(p.id,e.nativeEvent.pageX,e.nativeEvent.pageY);}
  const addDisabled=!returning&&p.stock<=quantity;
  const addAction:MenuAction={icon:'plus',label:'В корзину',disabled:addDisabled,onPress:()=>onAdd(p.id,0,0)};
- const actions:MenuAction[]=selling?[addAction]:!admin?[]:p.archived?[{icon:'restore',label:restorable?'Восстановить':'Срок истёк',disabled:!restorable,onPress:()=>onArchive(p,false)}]:[
+ const historyAction:MenuAction={icon:'chart',label:'История товара',onPress:()=>onHistory(p)};
+ const actions:MenuAction[]=selling?[addAction]:!admin?[]:p.archived?[historyAction,{icon:'restore',label:restorable?'Восстановить':'Срок истёк',disabled:!restorable,onPress:()=>onArchive(p,false)}]:[
+  historyAction,
   {icon:'edit',label:'Изменить',onPress:()=>onEdit(p)},
   {icon:'plus',label:'Пополнить',onPress:()=>onPurchase(p)},
   {icon:'trash',label:'В корзину',destructive:true,onPress:()=>onArchive(p,true)},

@@ -1,4 +1,8 @@
 export type Currency = 'KGS' | 'USD';
+export type DocumentCurrency = {currency:'KGS'} | {currency:'USD';dollarRate:number};
+export function documentCurrency(currency:Currency,rate?:number):DocumentCurrency {
+ return currency==='USD'&&rate!==undefined&&validDollarRate(rate)?{currency,dollarRate:rate}:{currency:'KGS'};
+}
 
 // The rate is stored as hundredths of a som for one dollar.
 export const maxDollarRate = 100_000;

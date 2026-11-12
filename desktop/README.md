@@ -1,8 +1,10 @@
 # CRM магазина — Windows
 
-Build from the repository root with `npm run build:windows`.
-The portable Windows x64 executable is written to
-`release/windows/Mobipart-1.1.5-Windows-x64.exe` and needs no installation.
+From the repository root on Windows, run `npm run typecheck` and `npm test`, then
+`npm run build:windows` to build both branches. To build one branch, use
+`npm run build:windows -- kara` or `npm run build:windows -- osh`.
+The portable x64 files appear in `release/windows-kara` and `release/windows-osh`.
+Each build checks that the bundled application is configured for the requested branch.
 
 For development, run `npm run bundle:web` followed by `npm run desktop`.
 `npm run desktop:smoke` checks the login screen, SQLite, encrypted session

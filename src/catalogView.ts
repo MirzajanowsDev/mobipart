@@ -22,6 +22,16 @@ export function matchesCatalogCategory(name:string,category?:CatalogCategory):bo
   return term==='bt'?/\bbt\b/i.test(text):!!term&&text.includes(term);
  });
 }
+/** Explicitly assigned categories take priority; older uncategorized products keep name matching. */
+export function matchesCatalogProduct(product:Pick<Product,'name'|'category'>,category:CatalogCategory|undefined,categories:CatalogCategory[]):boolean{
+ if(!category)return true;
+ const normalize=(value:string)=>value.toLocaleLowerCase().replace(/ё/g,'е').replace(/\s+/g,' ').trim();
+ const assigned=normalize(product.category||'');
+ if(assigned&&assigned===normalize(category.name))return true;
+ if(category.id.startsWith('pdf-brand-'))return matchesCatalogCategory(product.name,category);
+ if(assigned&&assigned!==normalize('Прочее')&&categories.some(c=>normalize(c.name)===assigned))return false;
+ return matchesCatalogCategory(product.name,category);
+}
 const categoryNames:Record<ProductCategory,RegExp>={
  'Кабель':/кабел|cable|шнур/iu,
  'Зарядка':/заряд|charger/iu,

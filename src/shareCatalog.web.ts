@@ -2,6 +2,7 @@ import type {Product} from './domain';
 import {catalogHTML,selectCatalogProducts} from './catalog';
 import {cachedProductPhoto} from './photoCache';
 import {role} from './repository';
+import {outputDocument} from './printReceipt';
 async function embeddedPhoto(uri:string){
  const cached=await cachedProductPhoto(uri);
  try{
@@ -15,10 +16,9 @@ async function embeddedPhoto(uri:string){
 }
 export async function shareCatalog(storeName:string,products:Product[],showPrices:boolean,onProgress:(done:number,total:number)=>void){
  if(role()!=='admin')throw Error('Каталог доступен только администратору');
- if(!window.storeDesktop)throw Error('Сохранение PDF доступно в Windows-приложении');
  const items=selectCatalogProducts(products);if(!items.length)throw Error('Выберите хотя бы один товар');
  const photos=new Map<string,string>();
  for(let i=0;i<items.length;i++){if(items[i].photoUri)photos.set(items[i].id,await embeddedPhoto(items[i].photoUri!));onProgress(i+1,items.length);}
  if(role()!=='admin')throw Error('Каталог доступен только администратору');
- await window.storeDesktop.document({html:catalogHTML(storeName,items,showPrices,photos),name:'catalog-'+Date.now()+'.pdf',mode:'save'});
+ await outputDocument(catalogHTML(storeName,items,showPrices,photos),'Каталог товаров','share');
 }

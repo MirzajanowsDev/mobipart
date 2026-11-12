@@ -1,10 +1,10 @@
-import {validDollarRate} from './currency.ts';
+import {validDollarRate,type DocumentCurrency} from './currency.ts';
 
 export type Product = { id: string; name: string; code: string; article?: string; category: string; price: number; cost: number; stock: number; minimum: number; unit?: string; photoUri?: string; archived?:boolean; archivedAt?:string; receivedCost?:number };
 export type Contact = { id: string; name: string; phone: string; note: string; whatsappConsent?:boolean; consentAt?:string; archived?:boolean; archivedAt?:string };
 export type Debt = { id: string; contactId: string; supplierId?:string; side: 'receivable' | 'payable'; total: number; paid: number; due: string; dueTime?:string; paused: boolean; source: string; customerName?: string };
 export type DocumentLine = {productId:string; name:string; qty:number; price:number; cost:number; unit?:string;discount?:number;discountPercent?:number};
-export type Movement = { id: string; at: string; title: string; kind: 'sale'|'purchase'|'expense'|'payment'|'opening'|'return'; stockDocument?:'supplierReceipt'|'branchTransferSend'|'branchTransferAccept'; saleId?:string; returnPricing?:'line'|'legacy'; returnRevision?:number; debtReduction?:number; cash: number; revenue: number; cogs: number; expense: number; category: string; discount?:number; discountPercent?:number; paymentMethod?:'cash'|'transfer'; debtId?: string; contactId?:string; side?:Debt['side']; amount?:number; lines?:DocumentLine[]; customerName?:string; documentNumber?:string; documentEnabled?:boolean; sellerEmail?:string; sellerLogin?:string; voided?:boolean; voidedAt?:string; expenseHistory?:{changedAt:string;at:string;amount:number;category:string;note:string}[] };
+export type Movement = { documentCurrency?:DocumentCurrency; id: string; at: string; title: string; kind: 'sale'|'purchase'|'expense'|'payment'|'opening'|'return'; stockDocument?:'supplierReceipt'|'branchTransferSend'|'branchTransferAccept'; saleId?:string; returnPricing?:'line'|'legacy'; returnRevision?:number; debtReduction?:number; cash: number; revenue: number; cogs: number; expense: number; category: string; discount?:number; discountPercent?:number; paymentMethod?:'cash'|'transfer'; debtId?: string; contactId?:string; side?:Debt['side']; amount?:number; lines?:DocumentLine[]; customerName?:string; documentNumber?:string; documentEnabled?:boolean; sellerEmail?:string; sellerLogin?:string; voided?:boolean; voidedAt?:string; expenseHistory?:{changedAt:string;at:string;amount:number;category:string;note:string}[] };
 export function movementDisplayTitle(movement:Pick<Movement,'title'|'documentNumber'>):string{
  if(!movement.documentNumber)return movement.title;
  return movement.title.toLocaleLowerCase().includes(movement.documentNumber.trim().toLocaleLowerCase())?movement.title:`${movement.documentNumber} · ${movement.title}`;
@@ -31,10 +31,10 @@ export type Command =
  | { type: 'contact'; contact: Contact }
  | { type: 'contactUpdate'; contact:Pick<Contact,'id'|'name'|'phone'|'note'>; expectedContact:Contact }
  | { type: 'contactDelete'; contactId:string; expectedContact:Contact }
- | { type: 'sale'; draftId?:string; expectedTotal?:number; lines: { productId: string; qty: number;price?:number;discountPercent?:number }[]; paid: number; discount?:number; discountPercent?:number; paymentMethod?:'cash'|'transfer'; contactId: string; due: string; dueTime?:string; customerName?:string; documentEnabled?:boolean; sellerEmail?:string; sellerLogin?:string }
+ | { type: 'sale'; documentCurrency?:DocumentCurrency; draftId?:string; expectedTotal?:number; lines: { productId: string; qty: number;price?:number;discountPercent?:number }[]; paid: number; discount?:number; discountPercent?:number; paymentMethod?:'cash'|'transfer'; contactId: string; due: string; dueTime?:string; customerName?:string; documentEnabled?:boolean; sellerEmail?:string; sellerLogin?:string }
  | { type: 'saleReturn'; saleId:string; expectedMovement:Movement; expectedDebt?:Debt; lines:StockQuantity[]; paymentMethod:'cash'|'transfer'; returnContactId?:string }
  | {type:'supplierAdd';name:string;phone:string}
- | {type:'supplierReceipt';supplierId:string;lines:(StockQuantity&{cost:number;product?:Product})[];paid?:number;due?:string}
+ | {type:'supplierReceipt';documentCurrency?:DocumentCurrency;supplierId:string;lines:(StockQuantity&{cost:number;product?:Product})[];paid?:number;due?:string}
  | {type:'branchTransferSend';lines:StockQuantity[]}
  | {type:'branchTransferAccept';transferId:string}
  | { type: 'saleVoid'; saleId:string }
@@ -194,7 +194,7 @@ export function apply(state: Store, command: Command, id: string, at: string): S
   let working=apply(s,{type:'saleVoid',saleId:old.id},id+'-reverse',at);
   working.movements=working.movements.filter(m=>m.id!==old.id);working.processed=working.processed.filter(x=>x!==old.id);
   working=apply(working,command.sale,old.id,old.at);
-  const updated=working.movements.find(m=>m.id===old.id)!;updated.documentNumber=old.documentNumber;updated.title=old.title;updated.sellerEmail=old.sellerEmail;updated.sellerLogin=old.sellerLogin;
+  const updated=working.movements.find(m=>m.id===old.id)!;updated.documentNumber=old.documentNumber;updated.title=old.title;updated.sellerEmail=old.sellerEmail;updated.sellerLogin=old.sellerLogin;if(old.documentCurrency)updated.documentCurrency=old.documentCurrency;
   const updatedDebt=working.debts.find(d=>d.id===updated.debtId);if(updatedDebt)updatedDebt.source=old.documentNumber||updatedDebt.source;
   working.processed=s.processed;working.processed.push(id);return working;
  }
@@ -282,7 +282,7 @@ export function apply(state: Store, command: Command, id: string, at: string): S
   const sequence=inDebt?s.movements.reduce((max,m)=>Math.max(max,Number(m.documentNumber?.match(/^ДЛ-(\d+)$/)?.[1]||0)),0):s.movements.filter(m=>m.kind==='sale').length;
   const documentNumber=(inDebt?'ДЛ-':'ПР-')+String(sequence+1).padStart(6,'0');
   if(inDebt)debt('receivable',command.contactId,total-command.paid,command.due,documentNumber,customerName,true,command.dueTime);
-  record({kind:'sale',title:'Продажа · '+[...quantities.values()].reduce((a,b)=>a+b,0)+' ед.',cash:command.paid,revenue:total,cogs:cost,discount,discountPercent:command.discountPercent,paymentMethod:command.paymentMethod||'cash',category:'Продажи',lines,contactId:command.contactId,customerName,documentNumber,documentEnabled:command.documentEnabled!==false,sellerEmail:command.sellerEmail,sellerLogin:command.sellerLogin,debtId:command.paid<total?id+'-debt':undefined});break;
+  record({kind:'sale',...(command.documentCurrency?{documentCurrency:command.documentCurrency}:{}),title:'Продажа · '+[...quantities.values()].reduce((a,b)=>a+b,0)+' ед.',cash:command.paid,revenue:total,cogs:cost,discount,discountPercent:command.discountPercent,paymentMethod:command.paymentMethod||'cash',category:'Продажи',lines,contactId:command.contactId,customerName,documentNumber,documentEnabled:command.documentEnabled!==false,sellerEmail:command.sellerEmail,sellerLogin:command.sellerLogin,debtId:command.paid<total?id+'-debt':undefined});break;
  }
  case 'saleReturn': {
   const sale=s.movements.find(m=>m.kind==='sale'&&m.id===command.saleId);assert(sale,'Продажа не найдена');

@@ -5,8 +5,8 @@ import {design} from './designTokens';
 import {Icon,useTheme} from './ui';
 
 const items=[
- ['Главная','Главная','home'],['Продажи','Продажи','bag'],['Возврат','Возврат','arrows'],['Товары','Товары','box'],
- ['Долги','Долги','arrows'],['Документы','Документы','box'],['Отчёты','Отчёты','chart'],['Ещё','Настройки','more'],
+ ['Главная','Главная','home'],['Продажи','Продажи','bag'],['Приёмка','Приёмка','box'],['Возврат','Возврат','arrows'],['Товары','Товары','box'],
+ ['Долги','Долги','arrows'],['Документы','Документы','box'],['Отчёты','Отчёты','chart'],['Журнал операций','Журнал операций','box'],['Ещё','Настройки','more'],
 ];
 export function WorkspaceShell({children,page,onNavigate,admin,storeName,address,login,offline,branches,currentBranch,onSwitchBranch}:{branches:Branch[];currentBranch?:string;onSwitchBranch:(id:string)=>void;children:React.ReactNode;page:string;onNavigate:(page:string)=>void;admin:boolean;storeName:string;address?:string;login:string;offline:boolean}){
  const {width}=useWindowDimensions(),{C,styles,mode,setMode,isDark}=useTheme();
@@ -21,7 +21,7 @@ export function WorkspaceShell({children,page,onNavigate,admin,storeName,address
   <View style={{flex:1,flexDirection:'row',minHeight:0}}>
    <View accessibilityLabel="Основная навигация" style={{width:sidebar,backgroundColor:C.bg,borderRightWidth:1,borderRightColor:C.line}}>
     <ScrollView style={{flex:1}} contentContainerStyle={{paddingHorizontal:14,paddingTop:18,gap:6}}>
-     {items.filter(([id])=>admin||id!=='Отчёты').map(([id,title,icon])=><Pressable key={id} accessibilityRole="button" accessibilityState={{selected:page===id}} onPress={()=>onNavigate(id)} style={({pressed})=>({flexDirection:'row',alignItems:'center',gap:25,minHeight:60,paddingHorizontal:20,borderRadius:8,borderLeftWidth:3,borderLeftColor:page===id?C.green:'transparent',backgroundColor:page===id?C.mint:pressed?C.white:'transparent'})}><Icon name={icon} size={23} color={page===id?C.green:C.ink}/><Text style={{fontSize:width>=1450?19:16,fontWeight:page===id?'700':'400',color:page===id?C.green:C.ink,flexShrink:1}}>{title}</Text></Pressable>)}
+     {items.filter(([id])=>admin||!['Отчёты','Приёмка','Журнал операций'].includes(id)).map(([id,title,icon])=><Pressable key={id} accessibilityRole="button" accessibilityState={{selected:page===id}} onPress={()=>onNavigate(id)} style={({pressed})=>({flexDirection:'row',alignItems:'center',gap:25,minHeight:60,paddingHorizontal:20,borderRadius:8,borderLeftWidth:3,borderLeftColor:page===id?C.green:'transparent',backgroundColor:page===id?C.mint:pressed?C.white:'transparent'})}><Icon name={icon} size={23} color={page===id?C.green:C.ink}/><Text style={{fontSize:width>=1450?19:16,fontWeight:page===id?'700':'400',color:page===id?C.green:C.ink,flexShrink:1}}>{title}</Text></Pressable>)}
     </ScrollView>
    </View>
    <View style={{flex:1,minWidth:0,minHeight:0}}>{children}</View>

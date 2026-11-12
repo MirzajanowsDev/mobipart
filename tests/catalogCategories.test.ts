@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import {strict as a} from 'node:assert';
-import {orderProducts,matchesProductCategory,productCategories,readCatalogCategories,matchesCatalogCategory,defaultCatalogCategories} from '../src/catalogView.ts';
+import {orderProducts,matchesProductCategory,productCategories,readCatalogCategories,matchesCatalogCategory,matchesCatalogProduct,defaultCatalogCategories} from '../src/catalogView.ts';
 import {frontCartEntries} from '../src/cartOrder.ts';
 
 test('category buttons select existing Russian and English product names',()=>{
@@ -46,4 +46,14 @@ test('prepared JPEG data is decoded without fetching a temporary URL',async()=>{
  a.deepEqual(Array.from(jpegDataBytes('data:image/jpeg;base64,/9j/2Q==')),[255,216,255,217]);
  a.throws(()=>jpegDataBytes('data:image/png;base64,AAAA'));
  a.throws(()=>jpegDataBytes('data:image/jpeg;base64,'));
+});
+
+test('выбранная категория определяет фильтр, а старые товары находятся по названию',()=>{
+ const [cable,charger]=defaultCatalogCategories;
+ const categories=defaultCatalogCategories;
+ a.equal(matchesCatalogProduct({name:'A115',category:'Кабель'},cable,categories),true);
+ a.equal(matchesCatalogProduct({name:'Зарядка A115',category:'Кабель'},charger,categories),false);
+ a.equal(matchesCatalogProduct({name:'Зарядка A115',category:'Прочее'},charger,categories),true);
+ a.equal(matchesCatalogProduct({name:'A115',category:'Кабель'},undefined,categories),true);
+ a.equal(matchesCatalogProduct({name:'Samsung A115',category:'Кабель'},{id:'pdf-brand-Samsung',name:'Samsung',words:['Samsung']},categories),true);
 });
