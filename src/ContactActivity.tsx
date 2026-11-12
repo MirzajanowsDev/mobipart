@@ -1,7 +1,7 @@
 import React,{useMemo,useRef,useState} from 'react';
 import {Modal,ScrollView,View} from 'react-native';
 import {contactActivity} from './contactReport';
-import {day,type Contact,type Store} from './domain';
+import {day,type Contact,type Debt,type Store} from './domain';
 import {useCurrencyDisplay} from './CurrencyDisplay';
 import {DateTimeField} from './DateTimeField';
 import {outputDocument} from './printReceipt';
@@ -11,7 +11,7 @@ import {Button,Card,Label,Row,Title,useTheme} from './ui';
 const periods=[['week','Неделя'],['month','Месяц'],['year','Год']] as const;
 const dateLabel=(date:string)=>date.split('-').reverse().join('.');
 
-export function ContactActivity({store,contact,branch,onClose}:{store:Store;contact:Contact;branch:string;onClose:()=>void}){
+export function ContactActivity({store,contact,branch,receivable,payable,onHistory,onClose}:{store:Store;contact:Contact;branch:string;receivable:number;payable:number;onHistory:(side:Debt['side'])=>void;onClose:()=>void}){
  const {C,styles}=useTheme();
  const {format}=useCurrencyDisplay();
  const today=day();
@@ -42,7 +42,9 @@ export function ContactActivity({store,contact,branch,onClose}:{store:Store;cont
   <View style={styles.modalScrim}><View style={{width:'100%',maxWidth:760,maxHeight:'92%',backgroundColor:C.bg,borderRadius:16,overflow:'hidden'}}>
    <View style={[styles.header,{justifyContent:'space-between'}]}><Title>Сводка операций</Title><Button secondary disabled={busy} title="Закрыть сводку" onPress={onClose}/></View>
    <ScrollView style={{flexShrink:1}} contentContainerStyle={styles.content}>
-    <Title>{contact.name}</Title>
+    <View style={{gap:4}}><Title>{contact.name}</Title><Label>{contact.phone||'Телефон не указан'}</Label>{!!contact.note&&<Label>{contact.note}</Label>}</View>
+    <Card><Title>Долги</Title><Row title="Нам должен" sub="Открыть историю" value={format(receivable)} onPress={()=>onHistory('receivable')}/><Row title="Мы должны" sub="Открыть историю" value={format(payable)} onPress={()=>onHistory('payable')}/></Card>
+    <Title>Операции</Title>
     <View style={styles.actions}>{periods.map(([value,label])=><Button key={value} secondary={period!==value} title={label} onPress={()=>setPeriod(value)}/>)}</View>
     <DateTimeField label="Дата внутри периода" date={anchor} time="12:00" showTime={false} onChange={date=>setAnchor(date)}/>
     <Label>{dates} · Операций: {report.entries.length}</Label>
