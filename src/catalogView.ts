@@ -52,3 +52,9 @@ export function orderProducts(products:Product[],order:ProductOrder):Product[]{
 export function productColumns(width:number,layout:'list'|'grid',preferredColumns?:ProductGridColumns):number{
  return layout==='list'?1:preferredColumns??Math.max(1,Math.min(4,Math.floor((width-36+12)/252)));
 }
+
+/** Shared dimensions for the desktop counter header and its product rows. */
+export function counterColumns(catalogWidth:number){
+ const spacious=catalogWidth>=1152;
+ return {spacious,gap:spacious?12:6,photo:spacious?100:44,article:spacious?150:75,code:spacious?120:64,price:spacious?115:75,stock:spacious?110:55,action:spacious?118:74};
+}

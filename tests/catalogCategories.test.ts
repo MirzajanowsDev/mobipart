@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import {strict as a} from 'node:assert';
-import {orderProducts,matchesProductCategory,productCategories,readCatalogCategories,matchesCatalogCategory,matchesCatalogProduct,defaultCatalogCategories} from '../src/catalogView.ts';
+import {counterColumns,orderProducts,matchesProductCategory,productCategories,readCatalogCategories,matchesCatalogCategory,matchesCatalogProduct,defaultCatalogCategories} from '../src/catalogView.ts';
 import {frontCartEntries} from '../src/cartOrder.ts';
 
 test('category buttons select existing Russian and English product names',()=>{
@@ -56,4 +56,12 @@ test('выбранная категория определяет фильтр, �
  a.equal(matchesCatalogProduct({name:'Зарядка A115',category:'Прочее'},charger,categories),true);
  a.equal(matchesCatalogProduct({name:'A115',category:'Кабель'},undefined,categories),true);
  a.equal(matchesCatalogProduct({name:'Samsung A115',category:'Кабель'},{id:'pdf-brand-Samsung',name:'Samsung',words:['Samsung']},categories),true);
+});
+
+test('desktop counter keeps room for product names next to the cart',()=>{
+ const columns=counterColumns(605);
+ const remaining=605-52-24-columns.photo-columns.article-columns.code-columns.price-columns.stock-columns.action-6*columns.gap;
+ a.ok(remaining>=100);
+ a.equal(columns.spacious,false);
+ a.equal(counterColumns(1400).spacious,true);
 });
