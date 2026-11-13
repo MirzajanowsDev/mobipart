@@ -6,12 +6,13 @@ import {ProductPhoto} from './ProductPhoto';
 import {ActionMenu,Icon,Label,type MenuAction,useTheme} from './ui';
 import {design} from './designTokens';
 
-type Props={product:Product;layout?:'list'|'grid';selling:boolean;returning?:boolean;admin:boolean;showStock?:boolean;showPhotos?:boolean;quantity:number;onAdd:(id:string,fromX:number,fromY:number)=>void;onEdit:(product:Product)=>void;onHistory:(product:Product)=>void;onPurchase:(product:Product)=>void;onArchive:(product:Product,archived:boolean)=>void};
+type Props={catalogWidth?:number;product:Product;layout?:'list'|'grid';selling:boolean;returning?:boolean;admin:boolean;showStock?:boolean;showPhotos?:boolean;quantity:number;onAdd:(id:string,fromX:number,fromY:number)=>void;onEdit:(product:Product)=>void;onHistory:(product:Product)=>void;onPurchase:(product:Product)=>void;onArchive:(product:Product,archived:boolean)=>void};
 
-export const ProductCard=memo(function ProductCard({product:p,layout='list',selling,returning=false,admin,showStock=true,showPhotos=true,quantity,onAdd,onEdit,onHistory,onPurchase,onArchive}:Props){
+export const ProductCard=memo(function ProductCard({product:p,catalogWidth,layout='list',selling,returning=false,admin,showStock=true,showPhotos=true,quantity,onAdd,onEdit,onHistory,onPurchase,onArchive}:Props){
  const {format}=useCurrencyDisplay();
  const {C,styles}=useTheme();
  const {width}=useWindowDimensions();
+ const spacious=(catalogWidth??width)>=1100;
  const restorable=!p.archivedAt||Date.now()-Date.parse(p.archivedAt)<30*86400000;
  function handleAdd(e:GestureResponderEvent){onAdd(p.id,e.nativeEvent.pageX,e.nativeEvent.pageY);}
  const addDisabled=!returning&&p.stock<=quantity;
@@ -23,14 +24,14 @@ export const ProductCard=memo(function ProductCard({product:p,layout='list',sell
   {icon:'plus',label:'Пополнить',onPress:()=>onPurchase(p)},
   {icon:'trash',label:'В корзину',destructive:true,onPress:()=>onArchive(p,true)},
  ];
- if(Platform.OS==='web'&&selling&&layout==='list'&&width>=design.desktop.breakpoint)return <View style={{backgroundColor:C.white,borderLeftWidth:1,borderRightWidth:1,borderBottomWidth:1,borderColor:C.line,paddingHorizontal:12,paddingVertical:6,flexDirection:'row',alignItems:'center',gap:12,minHeight:74}}>
-  {showPhotos&&<View style={{width:width>=1450?100:60}}><ProductPhoto uri={p.photoUri} name={p.name} fit="contain" size={60} neutral showPlaceholderLabel={false}/></View>}
-  <View style={{flex:1,minWidth:0,gap:3}}><Text style={[styles.bold,{fontSize:width>=1450?17:14}]} numberOfLines={2}>{p.name}</Text><Text style={{fontSize:width>=1450?14:12,color:C.muted}}>{p.category||'Без категории'}</Text></View>
-  <View style={{width:width>=1450?150:100}}><Text style={{fontSize:width>=1450?15:13,color:C.muted}} numberOfLines={1}>{p.article||'—'}</Text></View>
-  <View style={{width:width>=1450?120:70}}><Text style={{fontSize:width>=1450?15:13,color:C.muted}} numberOfLines={1}>{p.code||'—'}</Text></View>
-  <View style={{width:width>=1450?115:90}}><Text style={[styles.bold,{fontSize:width>=1450?17:14}]}>{format(p.price)}</Text>{admin&&<Label>Закупка: {format(p.cost)}</Label>}</View>
-  {showStock&&<View style={{width:width>=1450?110:70}}><Text style={{fontSize:width>=1450?15:13,fontWeight:'600',color:p.stock<=p.minimum?C.red:C.green}}>{p.stock} {p.unit||'шт.'}</Text></View>}
-  <Pressable accessibilityRole="button" accessibilityLabel={'Добавить в корзину: '+p.name} disabled={addDisabled} onPress={handleAdd} style={({pressed})=>({width:width>=1450?118:92,minHeight:40,paddingHorizontal:10,borderWidth:1,borderColor:C.green,borderRadius:8,alignItems:'center',justifyContent:'center',opacity:addDisabled?.4:pressed?.65:1})}><Text style={{color:C.green,fontSize:width>=1450?15:13,fontWeight:'600'}}>Добавить</Text></Pressable>
+ if(Platform.OS==='web'&&selling&&layout==='list'&&width>=design.desktop.breakpoint)return <View style={{backgroundColor:C.white,borderLeftWidth:1,borderRightWidth:1,borderBottomWidth:1,borderColor:C.line,paddingHorizontal:12,paddingVertical:6,flexDirection:'row',alignItems:'center',gap:spacious?12:8,minHeight:74}}>
+  {showPhotos&&<View style={{width:spacious?100:54}}><ProductPhoto uri={p.photoUri} name={p.name} fit="contain" size={spacious?60:54} neutral showPlaceholderLabel={false}/></View>}
+  <View style={{flex:1,minWidth:0,gap:3}}><Text style={[styles.bold,{fontSize:spacious?17:14}]} numberOfLines={2}>{p.name}</Text><Text style={{fontSize:spacious?14:12,color:C.muted}}>{p.category||'Без категории'}</Text></View>
+  <View style={{width:spacious?150:90}}><Text style={{fontSize:spacious?15:13,color:C.muted}} numberOfLines={1}>{p.article||'—'}</Text></View>
+  <View style={{width:spacious?120:65}}><Text style={{fontSize:spacious?15:13,color:C.muted}} numberOfLines={1}>{p.code||'—'}</Text></View>
+  <View style={{width:spacious?115:80}}><Text style={[styles.bold,{fontSize:spacious?17:14}]}>{format(p.price)}</Text>{admin&&<Label>Закупка: {format(p.cost)}</Label>}</View>
+  {showStock&&<View style={{width:spacious?110:62}}><Text style={{fontSize:spacious?15:13,fontWeight:'600',color:p.stock<=p.minimum?C.red:C.green}}>{p.stock} {p.unit||'шт.'}</Text></View>}
+  <Pressable accessibilityRole="button" accessibilityLabel={'Добавить в корзину: '+p.name} disabled={addDisabled} onPress={handleAdd} style={({pressed})=>({width:spacious?118:82,minHeight:40,paddingHorizontal:10,borderWidth:1,borderColor:C.green,borderRadius:8,alignItems:'center',justifyContent:'center',opacity:addDisabled?.4:pressed?.65:1})}><Text style={{color:C.green,fontSize:spacious?15:13,fontWeight:'600'}}>Добавить</Text></Pressable>
  </View>;
  if(selling&&layout==='list'&&width<design.desktop.breakpoint)return <View style={[styles.card,{padding:12,borderRadius:10,flexDirection:'row',alignItems:'center',gap:12}]}>
   {showPhotos&&<ProductPhoto uri={p.photoUri} name={p.name} fit="contain" size={68} neutral showPlaceholderLabel={false}/>}

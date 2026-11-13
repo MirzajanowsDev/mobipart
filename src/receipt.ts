@@ -70,11 +70,11 @@ function stockReceiptHTML(r:Receipt,width?:58|80){
  const contacts=`${r.address?`<div>Адрес: ${e(r.address)}</div>`:''}${r.phone?`<div>Телефон: ${e(r.phone)}</div>`:''}${r.instagram?`<div>Instagram: ${e(r.instagram)}</div>`:''}`;
  return `<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>${e(r.number)}</title><style>
  @page{${width?'margin:2mm':'size:A4 portrait;margin:16mm 10mm'}}body{margin:0;font: ${width?(width===58?'8':'9'):'11'}pt Arial,sans-serif;color:#111;${width?`max-width:${width-5}mm;overflow-wrap:anywhere`:''}}.ticket{display:flex;justify-content:space-between;gap:2mm}.ticket time{text-align:right}footer{margin-top:3mm}table{width:100%;border-collapse:collapse}th,td{border:1px solid #888;padding:4px;text-align:left;overflow-wrap:anywhere}tr{break-inside:avoid}.num{text-align:right}.stock-total{text-align:right}
- ${width?'h2{font-size:1.25em}.ticket>*{min-width:0}table{table-layout:fixed}th,td{padding:2px}th:first-child{width:50%}':''}
+ ${width?'h2{font-size:1.25em}.ticket>*{min-width:0}table{table-layout:fixed}th,td{padding:2px}th:first-child{width:50%}':'table{table-layout:fixed}'}
  </style></head><body><strong>${e(r.storeName)}</strong><h2>${e(document.title)}</h2>
  <p class="ticket"><strong>№ ${e(r.number)}</strong><time>${e(receiptDate(r.at))}</time></p><p>${e(document.party)}</p>
  ${width?'':contacts}${document.source?`<p>Продажа: ${e(document.source)}</p>`:''}
- <table><thead><tr><th>Товар</th><th>Количество</th>${document.showAmounts&&!width?`<th class="num">Цена за шт., ${unit}</th>`:''}${document.showAmounts?`<th class="num">Сумма, ${unit}</th>`:''}</tr></thead><tbody>
+ <table>${!width?(document.showAmounts?'<colgroup><col style="width:52%"><col style="width:14%"><col style="width:17%"><col style="width:17%"></colgroup>':'<colgroup><col style="width:75%"><col style="width:25%"></colgroup>'):''}<thead><tr><th>Товар</th><th>Количество</th>${document.showAmounts&&!width?`<th class="num">Цена за шт., ${unit}</th>`:''}${document.showAmounts?`<th class="num">Сумма, ${unit}</th>`:''}</tr></thead><tbody>
  ${r.lines.map(line=>`<tr><td>${e(line.name)}</td><td>${e(line.qty)} ${e(line.unit||'шт.')}</td>${document.showAmounts&&!width?`<td class="num">${m(line.price)}</td>`:''}${document.showAmounts?`<td class="num">${m(lineTotal(line))}</td>`:''}</tr>`).join('')}</tbody></table>
  ${document.refund!==undefined&&r.subtotal>r.total?`<p>Скидка исходной продажи: ${m(r.subtotal-r.total)} ${unit}</p>`:''}
  ${document.showAmounts?`<p class="stock-total"><strong>Итого: ${m(r.total)} ${unit}</strong></p>`:''}
