@@ -18,3 +18,84 @@ input[aria-invalid=true],textarea[aria-invalid=true]{border-color:var(--crm-red)
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:0.01ms!important;transition-duration:0.01ms!important;scroll-behavior:auto!important}}
 @media(forced-colors:active){[role=button],[role=tab],input{border:1px solid ButtonText!important}}
+
+html[data-crm-theme^="ios-"] {
+  --ios-material: var(--crm-white);
+  --ios-rim: var(--crm-line);
+  --ios-shadow: 0 5px 18px #080f221b;
+  --ios-blur: none;
+}
+[data-crm-theme^="ios-"] :is(body,#root,[role=button],[role=tab],input,textarea,div[dir=auto]) {
+  font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+}
+[data-crm-theme^="ios-"] :is(#crm-tab-bar,#crm-form-footer,#crm-desktop-header,#crm-settings-sheet,#crm-cart-sheet) {
+  background: var(--ios-material);
+  border-color: var(--ios-rim);
+  box-shadow: var(--ios-shadow);
+  -webkit-backdrop-filter: var(--ios-blur);
+  backdrop-filter: var(--ios-blur);
+}
+[data-crm-theme^="ios-"] #crm-tab-bar {
+  margin: 0 9px 5px;
+  padding-inline: 4px;
+  border: 1px solid var(--ios-rim);
+  border-radius: 27px;
+  flex-shrink: 0;
+}
+[data-crm-theme^="ios-"] #crm-tab-bar [role=tab] {gap: 3px; min-height: 47px; min-width:0}
+[data-crm-theme^="ios-"] #crm-tab-bar [role=tab] div[dir=auto] {font-size:clamp(8px,2.5vw,11px);white-space:nowrap}
+[data-crm-theme^="ios-"] #crm-tab-bar [role=tab][aria-selected=true] {box-shadow: none}
+[data-crm-theme^="ios-"] #crm-settings-sheet {background:var(--crm-bg);box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
+[data-crm-theme^="ios-"] #crm-settings-header {
+  z-index:2;
+  background:var(--ios-settings-material,var(--crm-bg));
+  -webkit-backdrop-filter:var(--ios-blur);
+  backdrop-filter:var(--ios-blur);
+}
+[data-crm-theme^="ios-"] #crm-settings-search-dock {z-index:2;flex-shrink:0}
+[data-crm-theme^="ios-"] #crm-settings-search {
+  background:var(--ios-material);
+  border-color:var(--ios-rim);
+  box-shadow:var(--ios-shadow);
+  -webkit-backdrop-filter:var(--ios-blur);
+  backdrop-filter:var(--ios-blur);
+}
+[data-crm-theme^="ios-"] [data-settings-row=ios]:focus-visible {
+  outline-offset:-5px;
+  border-radius:13px;
+}
+[data-crm-theme^="ios-"] #crm-cart-sheet {border-top: 1px solid var(--ios-rim); border-top-left-radius: 30px; border-top-right-radius: 30px}
+[data-crm-theme^="ios-"] #crm-main-header [role=button] {border-radius: 999px}
+
+html[data-crm-theme="ios-glass"] {
+  --ios-material: linear-gradient(155deg,#ffffff96,#ecf5ff9e 54%,#e6f0ff96);
+  --ios-settings-material:#f2f2f7c2;
+  --ios-rim: #ffffffc9;
+  --ios-shadow: 0 7px 22px #274b842b, inset 0 1px 0 #ffffffc2;
+  --ios-blur: blur(20px) saturate(1.45);
+}
+html[data-crm-theme="ios-glass"][data-crm-scheme="dark"] {
+  --ios-material: linear-gradient(155deg,#393941bc,#202027df 55%,#2b2b35bd);
+  --ios-settings-material:#17171bc2;
+  --ios-rim: #c3c8db45;
+  --ios-shadow: 0 7px 22px #05050b70, inset 0 1px 0 #e4e7ff25;
+}
+[data-crm-theme="ios-glass"] #crm-main-header {
+  background: var(--ios-material);
+  box-shadow: inset 0 -1px 0 var(--ios-rim);
+  -webkit-backdrop-filter: var(--ios-blur);
+  backdrop-filter: var(--ios-blur);
+}
+[data-crm-theme="ios-glass"] #crm-main-header [role=button] {background: var(--ios-material);border-color:var(--ios-rim);box-shadow:var(--ios-shadow)}
+[data-crm-theme="ios-glass"] [data-tone=primary] {background-image: linear-gradient(#ffffff32,transparent 65%);box-shadow:inset 0 1px 0 #ffffff57,0 3px 8px #04336339}
+[data-crm-theme="ios-glass"] #crm-tab-bar {margin-top: -12px; position: relative;z-index: 1}
+[data-crm-theme="ios-glass"] #crm-main-scroll {scroll-padding-bottom: 20px}
+[data-crm-theme="ios-glass"] #crm-main-scroll > :first-child {padding-bottom: 24px}
+[data-appearance-preview="ios-glass"] {
+  background-image: radial-gradient(ellipse at 20% 95%,#5688e8aa,transparent 65%),radial-gradient(ellipse at 90% 10%,#aa7fe9a0,transparent 64%);
+}
+[data-appearance-preview="ios-glass"] > div {background: #ffffffa6; -webkit-backdrop-filter: blur(8px);backdrop-filter:blur(8px);box-shadow:0 2px 7px #11294a35,inset 0 1px 0 #ffffffb8}
+[data-appearance-preview="ios-matte"] > div {box-shadow:0 2px 5px #10142621}
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  html[data-crm-theme="ios-glass"] {--ios-material: var(--crm-white);--ios-settings-material:var(--crm-bg);--ios-blur:none}
+}

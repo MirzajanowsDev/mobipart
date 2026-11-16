@@ -13,3 +13,14 @@ export const design={
  desktop:{sidebar:250,cart:395,breakpoint:1050,cartBreakpoint:1250,form:740},
  motion:{feedback:140},
 };
+
+export const iosThemes={
+ 'ios-glass':{
+  light:{bg:'#F2F2F7',white:'#FFFFFF',input:'#F4F4F8',ink:'#17171C',muted:'#555563',line:'#E3E3EA',mint:'#E2EBFC',green:'#075DC4',accent:'#075DC4',accentHover:'#064EA7'},
+  dark:{bg:'#111115',white:'#202026',input:'#191920',ink:'#F5F5FA',muted:'#BCBCC8',line:'#393943',mint:'#263D60',green:'#9CCDFF',accent:'#1766CB',accentHover:'#1556AA'},
+ },
+ 'ios-matte':{
+  light:{bg:'#F2F2F7',white:'#FFFFFF',input:'#F2F2F7',ink:'#181A24',muted:'#555866',line:'#DDDDE7',mint:'#E6EDFC',green:'#0757B5',accent:'#0757B5',accentHover:'#064A9A'},
+  dark:{bg:'#151517',white:'#222226',input:'#17171B',ink:'#F5F5FA',muted:'#C1C1CD',line:'#3D3D47',mint:'#2D3D57',green:'#A3CBFF',accent:'#195FBE',accentHover:'#144F9F'},
+ },
+} as const;
