@@ -22,7 +22,8 @@ test('a higher sale price is stored in the receipt and profit while the catalog 
  assert.equal(totals(sold).profit,18000);
  assert.doesNotMatch(receiptHTML(saleReceipt(sold,'raised')),/Скидка/);
  assert.equal(saleReturnQuote(sold,sold.movements[0],[{productId:'a',qty:1}]).refund,13000);
- assert.throws(()=>apply(s,{...command,lines:[{productId:'a',qty:2,price:9000}]},'too-low',at),/ниже каталожной/);
+ const lower=apply(s,{...command,paid:18000,lines:[{productId:'a',qty:2,price:9000}]},'lower',at);
+ assert.equal(lower.products.find(p=>p.id==='a')?.price,10001);assert.equal(lower.movements[0].lines?.[0].price,9000);assert.equal(totals(lower).profit,10000);assert.equal(saleReturnQuote(lower,lower.movements[0],[{productId:'a',qty:1}]).refund,9000);assert.doesNotMatch(receiptHTML(saleReceipt(lower,'lower')),/Скидка/);
  assert.throws(()=>apply(s,{...command,lines:[{...command.lines[0],discountPercent:1000}]},'discounted',at),/скидка не применяется/);
 });
 test('repeated partial returns refund each product net of its own discount down to the last cent',()=>{

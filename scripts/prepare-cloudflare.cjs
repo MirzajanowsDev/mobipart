@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const root = path.resolve(__dirname, '..');
-const output = path.join(root, '.cloudflare', 'output', 'v0');
+const output = path.join(root, '.cloudflare', 'output', 'v1');
 const worker = path.join(output, 'workers', 'default');
 fs.mkdirSync(path.join(worker, 'bundle'), { recursive: true });
 fs.cpSync(path.join(root, 'dist-web'), path.join(worker, 'assets'), { recursive: true });

@@ -1,6 +1,6 @@
 import type {Product} from './domain';
 export type ProductOrder='newest'|'oldest';
-export type ProductGridColumns=3|4|5;
+export type ProductGridColumns=4|5|6|7|8;
 export const productCategories=['Кабель','Зарядка','Наушник','Стекло','Чехол','Блютуз','Головка'] as const;
 export type ProductCategory=typeof productCategories[number];
 export type CatalogCategory={id:string;name:string;words:string[]};
@@ -49,6 +49,20 @@ export function matchesProductCategory(name:string,category:ProductCategory|''):
 export function orderProducts(products:Product[],order:ProductOrder):Product[]{
  return order==='newest'?products.slice().reverse():products.slice();
 }
+/** Older product records use one field for both kinds of code. */
+export function productSearchRank(product:Pick<Product,'article'|'name'|'code'|'category'>,query:string):number{
+ const term=query.trim().toLowerCase();
+ if(!term)return 0;
+ const code=product.code.trim().toLowerCase();
+ const barcode=/^\d+$/.test(code);
+ const fields=[product.article||'',product.name,barcode?'':code,barcode?code:'',product.category];
+ for(const [index,field] of fields.entries()){
+  const value=field.trim().toLowerCase();
+  if(value.includes(term))return index*3+(value===term?0:value.startsWith(term)?1:2);
+ }
+ return Infinity;
+}
+
 export function productColumns(width:number,layout:'list'|'grid',preferredColumns?:ProductGridColumns):number{
  return layout==='list'?1:preferredColumns??Math.max(1,Math.min(4,Math.floor((width-36+12)/252)));
 }

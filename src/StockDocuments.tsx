@@ -1,9 +1,9 @@
 import React,{useState} from 'react';
-import {View} from 'react-native';
-import {day,money,type Command,type Product,type Store} from './domain';
+import {Alert,Modal,Platform,Pressable,Text,View} from 'react-native';
+import {day,money,type Command,type Product,type Store,type Supplier} from './domain';
 import {DateTimeField} from './DateTimeField';
 import {useCurrencyDisplay} from './CurrencyDisplay';
-import {Button,Card,Field,Label,Row,Title,useTheme} from './ui';
+import {ActionMenu,Button,Card,Field,Label,Row,Title,useTheme} from './ui';
 import {transferSource,type IncomingTransfer} from './branchTransfers';
 
 type Save=(command:Command)=>Promise<boolean>;
@@ -68,14 +68,45 @@ export function StockEntry({store,kind,busy,onSave,destination,supplier='',onSel
  </>;
 }
 
-export function SupplierPanel({store,busy,onSave,supplier,onSelectSupplier,newProducts,onNewProduct,onRemoveProduct}:{supplier:string;onSelectSupplier:(id:string)=>void;store:Store;busy:boolean;onSave:Save;newProducts:Product[];onNewProduct:(remaining:number)=>void;onRemoveProduct:(id:string)=>void}){
- const {styles}=useTheme();
- const [name,setName]=useState(''),[phone,setPhone]=useState('');
- async function add(){if(await onSave({type:'supplierAdd',name,phone})){setName('');setPhone('');}}
- return <><Card><Title>Добавить поставщика</Title>
-  <View style={styles.actions}><Field label="Название" value={name} onChange={setName} maxLength={120}/><Field label="Телефон" value={phone} onChange={setPhone} maxLength={80}/></View>
-  <Button disabled={busy||!name.trim()} title="Добавить" onPress={()=>void add()}/>
- </Card><StockEntry store={store} kind="supplierReceipt" supplier={supplier} onSelectSupplier={onSelectSupplier} busy={busy} onSave={onSave} newProducts={newProducts} onNewProduct={onNewProduct} onRemoveProduct={onRemoveProduct}/></>;
+export function SupplierPanel({store,busy,onSave}:{store:Store;busy:boolean;onSave:Save}){
+ const {C,styles}=useTheme();
+ const [editor,setEditor]=useState<Supplier|null>(null),[query,setQuery]=useState('');
+ const suppliers=(store.suppliers||[]).filter(s=>!s.archived&&(s.name+' '+s.phone).toLowerCase().includes(query.trim().toLowerCase()));
+ async function save(){
+  if(!editor)return;
+  const {id,name,phone}=editor;
+  if(await onSave(id?{type:'supplierUpdate',supplierId:id,name,phone}:{type:'supplierAdd',name,phone}))setEditor(null);
+ }
+ function archive(supplier:Supplier){
+  const remove=()=>void onSave({type:'supplierArchive',supplierId:supplier.id});
+  if(Platform.OS==='web'){if(window.confirm('Удалить поставщика «'+supplier.name+'» из списка?'))remove();}
+  else Alert.alert('Удалить поставщика?',supplier.name,[{text:'Отмена',style:'cancel'},{text:'Удалить',style:'destructive',onPress:remove}]);
+ }
+ return <>
+  <Button icon="plus" title="Новый поставщик" disabled={busy} onPress={()=>setEditor({id:'',name:'',phone:''})}/>
+  <Field label="Поиск поставщика" value={query} onChange={setQuery}/>
+  {suppliers.map(s=><Card key={s.id}><View style={{flexDirection:'row',alignItems:'center',gap:8}}>
+   <Pressable accessibilityRole="button" accessibilityLabel={'Открыть поставщика '+s.name} disabled={busy} onPress={()=>setEditor(s)} style={{flex:1,minWidth:0,flexDirection:'row',alignItems:'center',gap:12}}>
+    <View style={{width:42,height:42,borderRadius:21,backgroundColor:C.mint,alignItems:'center',justifyContent:'center'}}><Text style={[styles.bold,{color:C.green,fontSize:18}]}>{s.name.trim().charAt(0).toLocaleUpperCase()}</Text></View>
+    <View style={{flex:1,minWidth:0,gap:3}}><Text style={styles.bold} numberOfLines={1}>{s.name}</Text><Label>{s.phone||'Телефон не указан'}</Label></View>
+   </Pressable>
+   <ActionMenu compact accessibilityLabel={'Действия поставщика '+s.name} items={[
+    {icon:'edit',label:'Изменить',disabled:busy,onPress:()=>setEditor(s)},
+    {icon:'trash',label:'Удалить',disabled:busy,destructive:true,onPress:()=>archive(s)},
+   ]}/>
+  </View></Card>)}
+  {!suppliers.length&&<Label>Поставщики не найдены.</Label>}
+  {editor&&<Modal visible transparent animationType="fade" onRequestClose={()=>{if(!busy)setEditor(null);}}>
+   <View style={styles.modalScrim}><View style={{width:'100%',maxWidth:500,alignSelf:'center'}}>
+    <Card><Title>{editor.id?'Изменить поставщика':'Новый поставщик'}</Title>
+     <Field label="Название" value={editor.name} onChange={name=>setEditor({...editor,name})} maxLength={120}/>
+     <Field label="Телефон" value={editor.phone} onChange={phone=>setEditor({...editor,phone})} maxLength={80}/>
+     <View style={styles.actions}><Button secondary title="Отмена" disabled={busy} onPress={()=>setEditor(null)}/>
+      <Button title="Сохранить" disabled={busy||!editor.name.trim()} onPress={()=>void save()}/></View>
+    </Card>
+   </View></View>
+  </Modal>}
+ </>;
 }
 
 export function IncomingTransfersPanel({transfers,canAccept,busy,onSave,onRefresh}:{transfers:IncomingTransfer[];canAccept:boolean;busy:boolean;onSave:Save;onRefresh:()=>void}){

@@ -6,7 +6,7 @@ import {DateTimeField} from './DateTimeField';
 import {Button,Card,Label,Title,Row,Donut,useTheme} from './ui';
 import {SalesLineChart} from './SalesLineChart';
 import type {SalesDay} from './salesChart';
-export function ReportsPanel({t,expenses,expenseBusy,onAddExpense,onEditExpense,onDeleteExpense,chart,salesDays,period,setPeriod,reportSince,reportUntil,setReportSince,setReportUntil,monthly,onExport,onExportAll}:{t:ReturnType<typeof storeReport>;expenses:Movement[];expenseBusy:boolean;onDeleteExpense:(expense:Movement)=>Promise<boolean>;onAddExpense:()=>void;onEditExpense:(expense:Movement)=>void;chart:{name:string;value:number}[];salesDays:SalesDay[];period:ReportPeriod|'custom';setPeriod:(period:ReportPeriod)=>void;reportSince:string;reportUntil:string;setReportSince:(value:string)=>void;setReportUntil:(value:string)=>void;monthly:boolean;onExport:()=>void;onExportAll:()=>void}){
+export function ReportsPanel({t,expenses,expenseBusy,onAddExpense,onEditExpense,onDeleteExpense,chart,salesDays,period,setPeriod,reportSince,reportUntil,setReportSince,setReportUntil,monthly,onExport}:{t:ReturnType<typeof storeReport>;expenses:Movement[];expenseBusy:boolean;onDeleteExpense:(expense:Movement)=>Promise<boolean>;onAddExpense:()=>void;onEditExpense:(expense:Movement)=>void;chart:{name:string;value:number}[];salesDays:SalesDay[];period:ReportPeriod|'custom';setPeriod:(period:ReportPeriod)=>void;reportSince:string;reportUntil:string;setReportSince:(value:string)=>void;setReportUntil:(value:string)=>void;monthly:boolean;onExport:()=>void}){
  const {format}=useCurrencyDisplay();
  const {C,styles}=useTheme();
  const [summaryWidth,setSummaryWidth]=useState(0),[expensesOpen,setExpensesOpen]=useState(false);
@@ -45,6 +45,5 @@ export function ReportsPanel({t,expenses,expenseBusy,onAddExpense,onEditExpense,
     </ScrollView>
    </View></View>
   </Modal>
-  <Title>Журнал операций</Title><Button secondary title="Экспорт всех операций CSV" onPress={onExportAll}/>
  </>;
 }

@@ -20,7 +20,7 @@ function cacheHarness(disk=new Map()){
   throw Error('Unexpected import '+name);
  });return {api,state,disk};
 }
-test('catalog, cart and animation share one concurrent photo download; remount and restart reuse disk',async()=>{
+test('catalog shares one concurrent photo download; remount and restart reuse disk',async()=>{
  const {api,state,disk}=cacheHarness();
  const photos=await Promise.all(Array.from({length:12},()=>api.cachedProductPhoto('storage://shop/product/photo.jpg')));
  assert.equal(state.signed,1);assert.equal(state.downloads,1);
@@ -37,26 +37,6 @@ test('different accounts and changed photo paths cannot reuse another cached pho
  state.user='bob';(await api.cachedProductPhoto('storage://shop/product/old.jpg')).release();
  assert.equal(state.downloads,3);
  state.user=null;await assert.rejects(()=>api.cachedProductPhoto('storage://shop/product/old.jpg'),/Войдите/);
-});
-test('actual cart photo hook shares cached downloads and releases images after unmount',async()=>{
- const {api,state}=cacheHarness(),cleanups=[];
- const source=fs.readFileSync(path.join(__dirname,'../src/CartWidget.tsx'),'utf8')+'\nexport {useResolvedUri};';
- const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.React}}).outputText;
- const module={exports:{}};
- vm.runInNewContext(code,{module,exports:module.exports,require:name=>{
-  if(name==='react')return {useState:()=>[undefined,()=>{}],useEffect:effect=>cleanups.push(effect())};
-  if(name==='./photoCache')return {cachedProductPhoto:api.cachedProductPhoto};
-  if(name==='./supabase')throw Error('Cart must use the shared cache');
-  return {};
- },setInterval:()=>{throw Error('Cart must not refresh photo URLs on a timer');}},{filename:'CartWidget.tsx'});
- for(let i=0;i<12;i++)module.exports.useResolvedUri('storage://shop/product/photo.jpg');
- await new Promise(resolve=>setImmediate(resolve));
- assert.equal(state.downloads,1);assert.equal(state.signed,1);
- for(const cleanup of cleanups)cleanup();
- assert.equal(state.released.length,1);
- module.exports.useResolvedUri('storage://shop/product/photo.jpg');
- await new Promise(resolve=>setImmediate(resolve));
- cleanups.at(-1)();assert.equal(state.downloads,1);assert.equal(state.signed,1);
 });
 test('native cache migrates existing photos to documents without downloading and clears both locations',async()=>{
  const files=new Map([['cache/mobipart-product-photo-cache/photo.jpg',100]]),directories=new Set(['cache/mobipart-product-photo-cache']);let downloads=0;

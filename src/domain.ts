@@ -1,10 +1,11 @@
+import {readCatalogCategories,type CatalogCategory} from './catalogView.ts';
 import {validDollarRate,type DocumentCurrency} from './currency.ts';
 
-export type Product = { id: string; name: string; code: string; article?: string; category: string; price: number; cost: number; stock: number; minimum: number; unit?: string; photoUri?: string; archived?:boolean; archivedAt?:string; receivedCost?:number };
+export type Product = { id: string; name: string; code: string; article?: string; category: string; price: number; cost: number; wholesalePrice?:number; dealerPrice?:number; stock: number; minimum: number; unit?: string; photoUri?: string; archived?:boolean; archivedAt?:string; receivedCost?:number };
 export type Contact = { id: string; name: string; phone: string; note: string; whatsappConsent?:boolean; consentAt?:string; archived?:boolean; archivedAt?:string };
 export type Debt = { id: string; contactId: string; supplierId?:string; side: 'receivable' | 'payable'; total: number; paid: number; due: string; dueTime?:string; paused: boolean; source: string; customerName?: string };
 export type DocumentLine = {productId:string; name:string; qty:number; price:number; cost:number; unit?:string;discount?:number;discountPercent?:number};
-export type Movement = { documentCurrency?:DocumentCurrency; id: string; at: string; title: string; kind: 'sale'|'purchase'|'expense'|'payment'|'opening'|'return'; stockDocument?:'supplierReceipt'|'branchTransferSend'|'branchTransferAccept'; saleId?:string; returnPricing?:'line'|'legacy'; returnRevision?:number; debtReduction?:number; cash: number; revenue: number; cogs: number; expense: number; category: string; discount?:number; discountPercent?:number; paymentMethod?:'cash'|'transfer'; debtId?: string; contactId?:string; side?:Debt['side']; amount?:number; lines?:DocumentLine[]; customerName?:string; documentNumber?:string; documentEnabled?:boolean; sellerEmail?:string; sellerLogin?:string; voided?:boolean; voidedAt?:string; expenseHistory?:{changedAt:string;at:string;amount:number;category:string;note:string}[] };
+export type Movement = { rateAtOperation?:number; documentHidden?:boolean; documentCurrency?:DocumentCurrency; id: string; at: string; title: string; kind: 'sale'|'purchase'|'expense'|'payment'|'opening'|'return'; stockDocument?:'supplierReceipt'|'branchTransferSend'|'branchTransferAccept'; saleId?:string; returnPricing?:'line'|'legacy'; returnRevision?:number; debtReduction?:number; cash: number; revenue: number; cogs: number; expense: number; category: string; discount?:number; discountPercent?:number; paymentMethod?:'cash'|'transfer'; debtId?: string; contactId?:string; side?:Debt['side']; amount?:number; lines?:DocumentLine[]; customerName?:string; customerPhone?:string; documentNumber?:string; documentEnabled?:boolean; sellerEmail?:string; sellerLogin?:string; voided?:boolean; voidedAt?:string; expenseHistory?:{changedAt:string;at:string;amount:number;category:string;note:string}[] };
 export function movementDisplayTitle(movement:Pick<Movement,'title'|'documentNumber'>):string{
  if(!movement.documentNumber)return movement.title;
  return movement.title.toLocaleLowerCase().includes(movement.documentNumber.trim().toLocaleLowerCase())?movement.title:`${movement.documentNumber} · ${movement.title}`;
@@ -14,10 +15,13 @@ export type Activity={id:number;at:string;actorId:string|null;actorLabel:string;
 export type Draft = {id:string;kind:'payment'|'receipt';at:string;expiresAt:string;authorLogin:string;values:Record<string,string>;cart:Record<string,number>};
 export const defaultReceiptPhone='0773021111, 0553024111';
 export type ReceiptDetails={address:string;instagram:string;phone?:string};
-export type Supplier={id:string;name:string;phone:string};
+export type Supplier={id:string;name:string;phone:string;archived?:boolean};
 export type StockQuantity={productId:string;qty:number};
-export type Store = { version: 1; name: string; products: Product[]; contacts: Contact[]; debts: Debt[]; movements: Movement[]; processed: string[]; activity?:Activity[];drafts?:Draft[];receiptDetails?:ReceiptDetails;suppliers?:Supplier[];dollarRate?:number };
+export type Store = { catalogCategories?:CatalogCategory[]; version: 1; name: string; products: Product[]; contacts: Contact[]; debts: Debt[]; movements: Movement[]; processed: string[]; activity?:Activity[];drafts?:Draft[];receiptDetails?:ReceiptDetails;suppliers?:Supplier[];dollarRate?:number };
 export type Command =
+ | {type:'documentHide';movementId:string}
+ | {type:'catalogCategories';categories:CatalogCategory[];previous:CatalogCategory[];expected:CatalogCategory[]|null}
+ | {type:'productImport';products:(Pick<Product,'name'|'article'|'category'|'stock'>&Partial<Pick<Product,'price'|'cost'|'wholesalePrice'|'dealerPrice'>>)[];categories:CatalogCategory[];expectedCategories:CatalogCategory[]|null}
  | {type:'contactImport';contacts:Pick<Contact,'name'|'phone'|'note'>[]}
  | {type:'storeName';name:string;expected:string}
  | {type:'dollarRate';rate:number;expected:number|null}
@@ -34,6 +38,8 @@ export type Command =
  | { type: 'sale'; documentCurrency?:DocumentCurrency; draftId?:string; expectedTotal?:number; lines: { productId: string; qty: number;price?:number;discountPercent?:number }[]; paid: number; discount?:number; discountPercent?:number; paymentMethod?:'cash'|'transfer'; contactId: string; due: string; dueTime?:string; customerName?:string; documentEnabled?:boolean; sellerEmail?:string; sellerLogin?:string }
  | { type: 'saleReturn'; saleId:string; expectedMovement:Movement; expectedDebt?:Debt; lines:StockQuantity[]; paymentMethod:'cash'|'transfer'; returnContactId?:string }
  | {type:'supplierAdd';name:string;phone:string}
+ | {type:'supplierUpdate';supplierId:string;name:string;phone:string}
+ | {type:'supplierArchive';supplierId:string}
  | {type:'supplierReceipt';documentCurrency?:DocumentCurrency;supplierId:string;lines:(StockQuantity&{cost:number;product?:Product})[];paid?:number;due?:string}
  | {type:'branchTransferSend';lines:StockQuantity[]}
  | {type:'branchTransferAccept';transferId:string}
@@ -162,6 +168,30 @@ export function apply(state: Store, command: Command, id: string, at: string): S
   assert(!s.movements.some(m=>m.kind==='return'&&!m.voided&&(m.saleId===target||m.debtId===target)),'После возврата нельзя изменять исходную продажу или её оплаты');
  }
  switch(command.type) {
+ case 'documentHide': {
+  const m=s.movements.find(item=>item.id===command.movementId);assert(m&&!m.voided&&(m.kind==='sale'||m.kind==='return'||!!m.stockDocument),'Документ не найден.');m.documentHidden=true;break;
+ }
+ case 'productImport': {
+  assert(JSON.stringify(s.catalogCategories??null)===JSON.stringify(command.expectedCategories),'Категории изменились. Обновите данные.');
+  const categories=readCatalogCategories(command.categories);assert(categories.length<=100,'Не больше 100 категорий.');
+  assert(command.products.length>0&&command.products.length<=2000,'Проверьте список товаров.');
+  const articles=new Set(s.products.map(p=>(p.article||'').trim().toLocaleLowerCase()).filter(Boolean));
+  for(const [index,p] of command.products.entries()){
+   const name=p.name.trim(),article=(p.article||'').trim(),category=p.category.trim()||'Прочее';
+   assert(name.length>0&&name.length<=120&&article.length<=100&&category.length<=100&&Number.isSafeInteger(p.stock)&&p.stock>=0&&p.stock<=1000000,'Проверьте данные товара.');
+   assert(!article||!articles.has(article.toLocaleLowerCase()),'Артикул уже существует. Обновите данные.');if(article)articles.add(article.toLocaleLowerCase());
+   [p.price,p.cost,p.wholesalePrice,p.dealerPrice].forEach(value=>nonnegative(value??0));
+   s.products.push({id:id+'-import-'+index,name,article,category,stock:p.stock,price:p.price??0,cost:p.cost??0,wholesalePrice:p.wholesalePrice??0,dealerPrice:p.dealerPrice??0,minimum:3,unit:'шт.',code:''});
+  }
+  s.catalogCategories=categories;break;
+ }
+ case 'catalogCategories': {
+  assert(JSON.stringify(s.catalogCategories??null)===JSON.stringify(command.expected),'Категории изменились. Обновите данные.');
+  const previous=readCatalogCategories(command.previous),categories=readCatalogCategories(command.categories);
+  assert(categories.length<=100&&categories.every(c=>c.id.length<=100&&c.name.length<=100&&c.words.length<=30&&c.words.every(w=>w.length<=100)),'Проверьте список категорий.');
+  for(const p of s.products){const old=previous.find(c=>c.name.toLocaleLowerCase()===p.category.trim().toLocaleLowerCase());if(old){const next=categories.find(c=>c.id===old.id);p.category=next?.name||'Прочее';}}
+  s.catalogCategories=categories;break;
+ }
  case 'storeName': {
   const name=command.name.trim();assert(name.length>0&&name.length<=80,'Введите название магазина до 80 символов');assert(s.name===command.expected,'Название магазина изменилось. Обновите данные.');s.name=name;break;
  }
@@ -194,7 +224,7 @@ export function apply(state: Store, command: Command, id: string, at: string): S
   let working=apply(s,{type:'saleVoid',saleId:old.id},id+'-reverse',at);
   working.movements=working.movements.filter(m=>m.id!==old.id);working.processed=working.processed.filter(x=>x!==old.id);
   working=apply(working,command.sale,old.id,old.at);
-  const updated=working.movements.find(m=>m.id===old.id)!;updated.documentNumber=old.documentNumber;updated.title=old.title;updated.sellerEmail=old.sellerEmail;updated.sellerLogin=old.sellerLogin;if(old.documentCurrency)updated.documentCurrency=old.documentCurrency;
+  const updated=working.movements.find(m=>m.id===old.id)!;if(old.rateAtOperation!==undefined)updated.rateAtOperation=old.rateAtOperation;else delete updated.rateAtOperation;updated.documentNumber=old.documentNumber;updated.title=old.title;updated.sellerEmail=old.sellerEmail;updated.sellerLogin=old.sellerLogin;if(old.documentCurrency)updated.documentCurrency=old.documentCurrency;
   const updatedDebt=working.debts.find(d=>d.id===updated.debtId);if(updatedDebt)updatedDebt.source=old.documentNumber||updatedDebt.source;
   working.processed=s.processed;working.processed.push(id);return working;
  }
@@ -276,13 +306,13 @@ export function apply(state: Store, command: Command, id: string, at: string): S
   const quantities=new Map<string,number>(),rates=new Map<string,number>(),prices=new Map<string,number|undefined>(),selective=command.lines.some(l=>l.discountPercent!==undefined);
   for(const l of command.lines){quantity(l.qty);const rate=l.discountPercent||0;nonnegative(rate);assert(rate<=10000,'Скидка не может превышать 100%');assert(!rates.has(l.productId)||rates.get(l.productId)===rate,'Разные скидки одного товара');rates.set(l.productId,rate);assert(!prices.has(l.productId)||prices.get(l.productId)===l.price,'Разные цены одного товара');prices.set(l.productId,l.price);quantities.set(l.productId,(quantities.get(l.productId)||0)+l.qty);}
   let gross=0,cost=0;const lines:DocumentLine[]=[];
-  for(const [pid,qty] of quantities){const p=s.products.find(x=>x.id===pid);assert(p,'Товар не найден');assert(!p.archived,'Товар убран из каталога: '+p.name);assert(p.stock>=qty,'Недостаточно товара: '+p.name);const price=prices.get(pid)??p.price,rate=rates.get(pid)||0;nonnegative(price);assert(price>=p.price,'Цена ниже каталожной');assert(price===p.price||(!rate&&!command.discountPercent&&(selective||!command.discount)),'Для повышенной цены скидка не применяется');gross+=price*qty;cost+=p.cost*qty;lines.push({productId:pid,name:p.name,qty,price,cost:p.cost,unit:p.unit||'шт.',...(selective?{discountPercent:rate,discount:Math.round(price*qty*rate/10000)}:{})});p.stock-=qty;}
+  for(const [pid,qty] of quantities){const p=s.products.find(x=>x.id===pid);assert(p,'Товар не найден');assert(!p.archived,'Товар убран из каталога: '+p.name);assert(p.stock>=qty,'Недостаточно товара: '+p.name);const price=prices.get(pid)??p.price,rate=rates.get(pid)||0;nonnegative(price);assert(price===p.price||(!rate&&!command.discountPercent&&(selective||!command.discount)),'Для повышенной цены скидка не применяется');gross+=price*qty;cost+=p.cost*qty;lines.push({productId:pid,name:p.name,qty,price,cost:p.cost,unit:p.unit||'шт.',...(selective?{discountPercent:rate,discount:Math.round(price*qty*rate/10000)}:{})});p.stock-=qty;}
   positive(gross);nonnegative(cost);const discount=selective?lines.reduce((sum,l)=>sum+(l.discount||0),0):command.discount??0;nonnegative(discount);assert(discount<=gross,'Скидка не может быть больше суммы товаров');if(selective){assert(!command.discountPercent,'Нельзя совмещать общую и выборочную скидку');assert(command.discount===undefined||command.discount===discount,'Сумма скидки не совпадает со строками');}else if(command.discountPercent!==undefined){nonnegative(command.discountPercent);assert(command.discountPercent<=10000,'Скидка не может превышать 100%');assert(discount===Math.round(gross*command.discountPercent/10000),'Сумма скидки не совпадает с процентом');}const total=gross-discount;positive(total);assert(command.expectedTotal===undefined||command.expectedTotal===total,'Цена товара изменилась. Обновите корзину перед оплатой.');assert(command.paid<=total,'Оплата больше суммы продажи со скидкой');
   const inDebt=command.paid<total;
   const sequence=inDebt?s.movements.reduce((max,m)=>Math.max(max,Number(m.documentNumber?.match(/^ДЛ-(\d+)$/)?.[1]||0)),0):s.movements.filter(m=>m.kind==='sale').length;
   const documentNumber=(inDebt?'ДЛ-':'ПР-')+String(sequence+1).padStart(6,'0');
   if(inDebt)debt('receivable',command.contactId,total-command.paid,command.due,documentNumber,customerName,true,command.dueTime);
-  record({kind:'sale',...(command.documentCurrency?{documentCurrency:command.documentCurrency}:{}),title:'Продажа · '+[...quantities.values()].reduce((a,b)=>a+b,0)+' ед.',cash:command.paid,revenue:total,cogs:cost,discount,discountPercent:command.discountPercent,paymentMethod:command.paymentMethod||'cash',category:'Продажи',lines,contactId:command.contactId,customerName,documentNumber,documentEnabled:command.documentEnabled!==false,sellerEmail:command.sellerEmail,sellerLogin:command.sellerLogin,debtId:command.paid<total?id+'-debt':undefined});break;
+  record({kind:'sale',...(validDollarRate(s.dollarRate??0)?{rateAtOperation:s.dollarRate}:{}),...(command.documentCurrency?{documentCurrency:command.documentCurrency}:{}),title:'Продажа · '+[...quantities.values()].reduce((a,b)=>a+b,0)+' ед.',cash:command.paid,revenue:total,cogs:cost,discount,discountPercent:command.discountPercent,paymentMethod:command.paymentMethod||'cash',category:'Продажи',lines,contactId:command.contactId,customerName,customerPhone:s.contacts.find(c=>c.id===command.contactId)?.phone??'',documentNumber,documentEnabled:command.documentEnabled!==false,sellerEmail:command.sellerEmail,sellerLogin:command.sellerLogin,debtId:command.paid<total?id+'-debt':undefined});break;
  }
  case 'saleReturn': {
   const sale=s.movements.find(m=>m.kind==='sale'&&m.id===command.saleId);assert(sale,'Продажа не найдена');

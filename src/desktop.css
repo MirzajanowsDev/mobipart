@@ -1,6 +1,10 @@
 /* Native Windows typography, no external font service or runtime dependency. */
 html,body,#root{height:100%;font-family:'Segoe UI',sans-serif;background:var(--crm-bg);color:var(--crm-ink)}
 body{margin:0}
+/* Prevent double-tap zoom while keeping one-finger scrolling on iPhone. */
+html[data-mobipart-iphone] body{touch-action:manipulation}
+/* Safari zooms into small editable fields on focus, including modal inputs. */
+html[data-mobipart-iphone] :is(input,textarea,select,[contenteditable=true]){font-size:16px!important}
 [role=button],[role=tab],input,textarea,div[dir=auto]{font-family:'Segoe UI',sans-serif}
 [role=button]:not([aria-disabled=true]),[role=tab],button:not(:disabled){cursor:pointer;transition:background-color 140ms ease,box-shadow 140ms ease,border-color 140ms ease}
 [role=button]:not([aria-disabled=true]):hover,button:not(:disabled):hover{box-shadow:inset 0 0 0 1px var(--crm-green)}
@@ -36,7 +40,7 @@ html[data-crm-theme^="ios-"] {
   backdrop-filter: var(--ios-blur);
 }
 [data-crm-theme^="ios-"] #crm-tab-bar {
-  margin: 0 9px 5px;
+  margin: 0 9px max(12px, calc(env(safe-area-inset-bottom, 0px) + 8px));
   padding-inline: 4px;
   border: 1px solid var(--ios-rim);
   border-radius: 27px;

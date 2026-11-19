@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {apply,empty} from '../src/domain.ts';
-import {saleReceipt,receiptHTML,thermalReceiptHTML,documentMoney} from '../src/receipt.ts';
+import {saleReceipt,receiptHTML,thermalReceiptHTML,documentMoney,receiptInCurrency,saleDocumentTitle} from '../src/receipt.ts';
 const at='2026-11-12T10:00:00Z';
 function sell(){let s=empty();s=apply(s,{type:'product',product:{id:'p',name:'Экран',price:88000,cost:50000,stock:3,minimum:0,code:'',category:''}},'p',at);return apply(s,{type:'sale',documentCurrency:{currency:'USD',dollarRate:8800},lines:[{productId:'p',qty:1}],paid:44000,contactId:'',customerName:'Клиент',due:'2026-12-01'},'sale',at);}
 test('USD чек фиксирует курс продажи, а долг учитывается в сомах',()=>{
@@ -18,4 +18,27 @@ test('редактирование продажи сохраняет перво�
  let s=sell();const old=s.movements.find(x=>x.id==='sale')!;
  s=apply(s,{type:'saleUpdate',saleId:'sale',expectedMovement:old,sale:{type:'sale',documentCurrency:{currency:'KGS'},lines:[{productId:'p',qty:1}],paid:44000,contactId:'',customerName:'Клиент',due:'2026-12-01'}},'edit',at);
  assert.deepEqual(s.movements.find(x=>x.id==='sale')!.documentCurrency,{currency:'USD',dollarRate:8800});
+});
+
+test('чек в выбранной валюте использует исторический курс и не меняет долг',()=>{
+ let s=empty();s.dollarRate=8800;s=apply(s,{type:'product',product:{id:'x',name:'Экран',price:88000,cost:40000,stock:2,minimum:0,category:'',code:''}},'p2',at);
+ s=apply(s,{type:'sale',documentCurrency:{currency:'KGS'},lines:[{productId:'x',qty:1}],paid:44000,customerName:'Клиент',contactId:'',due:'2026-12-01'},'saved',at);s.dollarRate=10000;
+ const original=saleReceipt(s,'saved'),usd=receiptInCurrency(original,'USD'),kgs=receiptInCurrency(original,'KGS');
+ assert.equal(original.rateAtOperation,8800);assert.equal(documentMoney(usd.documentCurrency).format(usd.total),'10,00 USD');assert.equal(documentMoney(kgs.documentCurrency).format(kgs.total),'880,00 сом');assert.equal(s.debts[0].total,44000);
+ for(const html of [receiptHTML(usd),thermalReceiptHTML(usd,58),thermalReceiptHTML(usd,80)])assert.match(html,/10,00/);
+ const old={...original,rateAtOperation:undefined,documentCurrency:{currency:'KGS'} as const};const fallback=receiptInCurrency(old,'USD');assert.match(fallback.currencyNotice!,/Исторический курс не сохранён/);assert.equal(documentMoney(fallback.documentCurrency).format(fallback.total),'880,00 сом');assert.match(receiptHTML(fallback),/Исторический курс не сохранён/);
+});
+
+test('чек долга сохраняет номер ДЛ и называется товарным чеком',()=>{assert.equal(saleDocumentTitle('ДЛ-000001'),'Товарный чек');const receipt=saleReceipt(sell(),'sale');assert.match(receipt.number,/^ДЛ-/);for(const html of [receiptHTML(receipt),thermalReceiptHTML(receipt,80)]){assert.match(html,/Товарный чек/);assert.doesNotMatch(html,/Долговой документ/);}});
+
+test('all sale print formats show the saved buyer phone, with a fallback for older sales',()=>{
+ const s=sell(),sale=s.movements.find(item=>item.id==='sale')!;
+ sale.contactId='buyer';sale.customerPhone='+996700111222';
+ s.contacts.push({id:'buyer',name:'Клиент',phone:'+996700333444',note:''});
+ const receipt=saleReceipt(s,'sale');
+ for(const html of [receiptHTML(receipt),thermalReceiptHTML(receipt,58),thermalReceiptHTML(receipt,80)]){
+  assert.match(html,/Покупатель: Клиент · \+996700111222/);
+ }
+ delete sale.customerPhone;
+ assert.equal(saleReceipt(s,'sale').customerPhone,'+996700333444');
 });

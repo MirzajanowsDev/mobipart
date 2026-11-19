@@ -1,3 +1,4 @@
+import {productSearchRank} from '../src/catalogView.ts';
 import {test} from 'node:test';
 import {strict as a} from 'node:assert';
 import {counterColumns,orderProducts,matchesProductCategory,productCategories,readCatalogCategories,matchesCatalogCategory,matchesCatalogProduct,defaultCatalogCategories} from '../src/catalogView.ts';
@@ -64,4 +65,25 @@ test('desktop counter keeps room for product names next to the cart',()=>{
  a.ok(remaining>=100);
  a.equal(columns.spacious,false);
  a.equal(counterColumns(1400).spacious,true);
+});
+import {apply,empty} from '../src/domain.ts';
+test('категории сохраняются вместе с филиалом и переименование обновляет товары',()=>{
+ const at='2026-01-01T00:00:00Z';let s=empty();
+ s=apply(s,{type:'product',product:{id:'c',name:'USB',category:'Кабель',price:100,cost:50,stock:3,minimum:0,code:''}},'p',at);
+ const previous=[{id:'cable',name:'Кабель',words:['кабель']}],categories=[{id:'cable',name:'Провода',words:['провод']}];
+ s=apply(s,{type:'catalogCategories',previous,categories,expected:null},'categories',at);
+ a.deepEqual(s.catalogCategories,categories);a.equal(s.products[0].category,'Провода');a.equal(s.products[0].stock,3);
+ a.throws(()=>apply(s,{type:'catalogCategories',previous,categories,expected:null},'stale',at),/изменились/);
+ s=apply(s,{type:'catalogCategories',previous:categories,categories:[],expected:categories},'delete',at);
+ a.equal(s.products[0].category,'Прочее');a.equal(s.products[0].stock,3);
+});
+
+
+test('search keeps article, name, QR-like code and numeric barcode in priority order',()=>{
+ const empty={article:'',name:'',code:'',category:''};
+ const rank=(fields:Partial<typeof empty>)=>productSearchRank({...empty,...fields},'123');
+ const ranks=[rank({article:'A-123'}),rank({name:'123'}),rank({code:'qr:123'}),rank({code:'123'}),rank({category:'123'})];
+ a.deepEqual(ranks,ranks.slice().sort((l,r)=>l-r));
+ a.ok(ranks.every((value,index)=>index===0||value>ranks[index-1]));
+ a.equal(rank({name:'unrelated'}),Infinity);
 });

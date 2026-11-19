@@ -1,5 +1,13 @@
 import './webAlerts';
 import './desktop.css';
+
+if (/iPhone|iPod/.test(navigator.userAgent)) {
+ document.documentElement.dataset.mobipartIphone = 'true';
+ const cancelZoom = (event: Event) => event.preventDefault();
+ document.addEventListener('gesturestart', cancelZoom, {passive:false});
+ document.addEventListener('gesturechange', cancelZoom, {passive:false});
+}
+
 if(new URLSearchParams(location.search).get('smoke')==='1'){
  (window as Window&{cacheSmoke?:Promise<boolean>}).cacheSmoke=(async()=>{
   const {sealSnapshot,openSnapshot}=await import('./cacheCipher');

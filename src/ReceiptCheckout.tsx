@@ -24,7 +24,7 @@ export function ReceiptCheckout({store,items,busy,blocked,onClose,onConfirm,onQu
  try{({lines,total,paid}=receiptQuote(items,costs,partial,payment));
  }catch(e){issue=e instanceof Error?e.message:String(e);}
  const invalidQuantity=items.some(item=>invalidQuantities[item.product.id]);
- const matches=(store.suppliers||[]).filter(s=>(s.name+' '+s.phone).toLowerCase().includes(query.toLowerCase()));
+ const matches=(store.suppliers||[]).filter(s=>!s.archived&&(s.name+' '+s.phone).toLowerCase().includes(query.toLowerCase()));
  const confirm=async()=>{setError('');if(!supplier){setError('Выберите поставщика.');return;}if(invalidQuantity){setError('Укажите количество от 1 до 1 000 000.');return;}if(issue){setError(issue);return;}try{await onConfirm({type:'supplierReceipt',supplierId:supplier,lines,...(partial?{paid,due}:{})});}catch(e){setError(e instanceof Error?e.message:String(e));}};
  return <Modal visible transparent animationType="fade" onRequestClose={()=>{if(!busy)onClose();}}><KeyboardAvoidingView behavior={Platform.OS==='ios'?'padding':undefined} style={styles.modalScrim}><View style={{width:'100%',maxWidth:720,maxHeight:'94%',alignSelf:'center',backgroundColor:C.bg,borderRadius:16,overflow:'hidden'}}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
   <View style={[styles.actions,{justifyContent:'space-between'}]}><Title>Оформление приёмки</Title><Button secondary disabled={busy} title="Назад в корзину" onPress={onClose}/></View>

@@ -401,7 +401,7 @@ test('A4 использует изменяемые реквизиты и экр�
 test('чек для термопринтера сохраняет суммы и безопасно выводит названия',()=>{
  const sold=apply(fixture(),{type:'sale',lines:[{productId:'p',qty:1}],paid:300000,contactId:'',customerName:'<покупатель>',due:'2026-10-01'},'thermal-sale',at);
  const receipt=saleReceipt(sold,'thermal-sale','2026-09-21T10:00:00Z');
- for(const width of [58,80] as const){const html=thermalReceiptHTML(receipt,width);a.match(html,new RegExp('width:'+width+'mm'));a.match(html,/&lt;покупатель&gt;/);a.doesNotMatch(html,/<покупатель>/);a.match(html,/Итого/);a.match(html,/Остаток долга/);a.match(html,width===58?/7[\u00a0\u202f]000,00 сом/:/7[\u00a0\u202f]000,00/);if(width===80){a.doesNotMatch(html,/[0-9] сом/);a.match(html,/<div class="item-line"><span class="item-name">.*?<\/span><strong>.*?<\/strong><\/div>/);}}
+ for(const width of [58,80] as const){const html=thermalReceiptHTML(receipt,width);a.match(html,new RegExp('width:'+width+'mm'));a.match(html,/&lt;покупатель&gt;/);a.doesNotMatch(html,/<покупатель>/);a.match(html,/Итого/);a.match(html,/Остаток долга/);a.match(html,width===58?/7[\u00a0\u202f]000,00 сом/:/7[\u00a0\u202f]000,00/);if(width===80){a.doesNotMatch(html,/[0-9] сом/);a.match(html,/<div class="item-name">Товар<\/div><div class="item-detail">1 шт\. × 10[\u00a0\u202f]000,00 = 10[\u00a0\u202f]000,00<\/div>/);a.match(html,/Добро пожаловать!/);a.match(html,/Спасибо за покупку!/);}}
  a.match(receiptHTML(receipt),/@page\{size:A4/);
  a.match(receiptHTML(receipt),/0773021111, 0553024111/);
  a.match(thermalReceiptHTML(receipt,58),/0773021111, 0553024111/);
