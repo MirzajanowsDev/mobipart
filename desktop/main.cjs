@@ -52,14 +52,16 @@ app.whenReady().then(async()=>{
  ipcMain.handle('backup:write',(event,org,payload)=>{authorized(event);backupKey(org);const task=backupQueue.then(async()=>{const folder=await backupPath(org);if(!folder)return;try{const result=await createBackup(folder,org,payload);backupStates.set(org,{at:result.at,error:null});}catch(error){backupStates.set(org,{error:String(error.message||error)});throw error;}});backupQueue=task.catch(()=>{});return task;});
  ipcMain.handle('backup:export',async(event,org)=>{authorized(event);await backupQueue;const folder=await backupPath(org);if(!folder)throw Error('Сначала выберите папку');const payload=await exportLatest(folder,org);const result=await dialog.showSaveDialog(mainWindow,{title:'Сохранить полную копию CRM',defaultPath:'crm-backup.json',filters:[{name:'JSON',extensions:['json']}]});if(result.canceled||!result.filePath)return false;await fs.writeFile(result.filePath,JSON.stringify(payload,null,2),{encoding:'utf8',flag:'wx'});return true;});
  ipcMain.handle('document',async(event,options)=>{
-  authorized(event);if(!options||!['print','save'].includes(options.mode)||!['a4','thermal58','thermal80'].includes(options.format||'a4')||(options.mode==='save'&&options.format&&options.format!=='a4'))throw Error('Invalid document request');
+  authorized(event);if(!options||!['print','save'].includes(options.mode)||!['a4','thermal58','thermal80','label'].includes(options.format||'a4')||(options.mode==='save'&&options.format&&!['a4','label'].includes(options.format)))throw Error('Invalid document request');
+  const label=options.format==='label'?options.labelSize:null;
+  if(options.format==='label'&&(!label||!Number.isFinite(label.width)||!Number.isFinite(label.height)||label.width<20||label.width>82||label.height<15||label.height>200))throw Error('Invalid label size');
   if(options.mode==='save'){
    const name=String(options.name||'document.pdf').replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').slice(0,180);
    const result=await dialog.showSaveDialog(mainWindow,{defaultPath:name,filters:[{name:'PDF',extensions:['pdf']}]});if(result.canceled||!result.filePath)return;
    await fs.writeFile(result.filePath,await renderPDF(options.html));
   }else{
    const win=await documentWindow(options.html);
-   try{await new Promise((resolve,reject)=>win.webContents.print({silent:false,printBackground:true,...((options.format||'a4')==='a4'?{pageSize:'A4'}:{})},(success,reason)=>success||/cancel/i.test(reason)?resolve():reject(Error(reason))));}finally{win.destroy();}
+   try{await new Promise((resolve,reject)=>win.webContents.print({silent:false,printBackground:true,...(label?{pageSize:{width:Math.round(label.width*1000),height:Math.round(label.height*1000)},margins:{marginType:'none'},scaleFactor:100}:((options.format||'a4')==='a4'?{pageSize:'A4'}:{}))},(success,reason)=>success||/cancel/i.test(reason)?resolve():reject(Error(reason))));}finally{win.destroy();}
   }
  });
  ipcMain.on('notify',(event,title,body)=>{authorized(event);if(Notification.isSupported())new Notification({title:String(title).slice(0,180),body:String(body).slice(0,500)}).show();});

@@ -1,4 +1,5 @@
 import pdfMake from 'pdfmake/build/pdfmake';
+import {labelSize} from './productLabels';
 import fonts from 'pdfmake/build/vfs_fonts';
 import type {Content,TableCell} from 'pdfmake/interfaces';
 
@@ -36,6 +37,19 @@ function documentContent(element:Element):Content[]{
 
 export async function receiptPdfFile(html:string,number:string):Promise<File>{
  const source=new DOMParser().parseFromString(html,'text/html');
+ if(source.body.dataset.receiptFormat==='productLabels'){
+  const size=labelSize(source.body.dataset.labelWidth||'',source.body.dataset.labelHeight||'');
+  const labels=Array.from(source.body.querySelectorAll('section.label'));
+  if(!labels.length||labels.length>200)throw Error('Проверьте количество этикеток.');
+  const pageSize={width:size.width*72/25.4,height:size.height*72/25.4};
+  const content=labels.map((label,index)=>{
+   const svg=label.querySelector('svg');
+   if(!svg)throw Error('Штрихкод не построен.');
+   return {svg:svg.outerHTML,...pageSize,...(index?{pageBreak:'before' as const}:{})};
+  });
+  const blob=await pdfMake.createPdf({pageSize,pageMargins:0,info:{title:source.title},content}).getBlob();
+  return new File([blob],number.replace(/[\\/:*?"<>|]/g,'-')+'.pdf',{type:'application/pdf'});
+ }
  const content=Array.from(source.body.children).flatMap(documentContent);
  const blob=await pdfMake.createPdf({
   pageSize:'A4',pageMargins:[29,35,29,35],defaultStyle:{font:'Roboto',fontSize:9},

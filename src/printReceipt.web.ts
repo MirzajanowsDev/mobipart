@@ -1,4 +1,5 @@
 import {receiptHTML,thermalReceiptHTML,type Receipt} from './receipt';
+import type {LabelSize} from './productLabels';
 import {desktopA4Preview} from './a4Preview';
 
 function showPrintPreview(html:string,a4HTML:string,number:string){
@@ -66,12 +67,12 @@ export async function outputReceipt(receipt:Receipt,mode:'print'|'share',showDis
  return outputDocument(html,receipt.number,mode,format,format==='a4'?html:receiptHTML(receipt,{showDiscount}),'receipt-'+receipt.number);
 }
 
-export async function outputDocument(html:string,title:string,mode:'print'|'share',format:'a4'|'thermal58'|'thermal80'='a4',a4HTML=html,fileName=title){
- if(window.storeDesktop){await window.storeDesktop.document({html,format,name:fileName+'.pdf',mode:mode==='print'?'print':'save'});return;}
+export async function outputDocument(html:string,title:string,mode:'print'|'share',format:'a4'|'thermal58'|'thermal80'|'label'='a4',a4HTML=html,fileName=title,labelSize?:LabelSize){
+ if(window.storeDesktop){await window.storeDesktop.document({html,format,labelSize,name:fileName+'.pdf',mode:mode==='print'?'print':'save'});return;}
  const appleMobile=/iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
  const mobileDevice=appleMobile||/Android/i.test(navigator.userAgent);
  const screenHtml=desktopA4Preview(html,format==='a4'&&!mobileDevice&&window.matchMedia('(min-width: 900px)').matches);
- if(appleMobile||mode==='share'){
+ if(appleMobile||mode==='share'||format==='label'){
   showPrintPreview(screenHtml,a4HTML,title);
   return;
  }

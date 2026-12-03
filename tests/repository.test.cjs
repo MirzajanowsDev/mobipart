@@ -130,3 +130,17 @@ test('Android photo download keeps the final file and existing photos above 80 M
  const disk=compile('photoDisk',name=>{if(name==='expo-file-system')return {Directory,File,Paths:{cache:'cache:',document:'documents:'}};if(name==='expo-crypto')return {randomUUID:()=> 'download'};throw Error(name);});
  const saved=await disk.writePhoto('photo','https://example/photo.jpg');assert.equal(files.get(saved),32);assert.equal(await disk.readPhoto('photo'),saved);assert.equal(await disk.readPhoto('old'),old);assert.equal(files.get(old),100*1024*1024);assert.equal(files.size,2);
 });
+
+test('an employee sees saved categories and an explicitly emptied list on refresh',async()=>{
+ const c=context(store(),'user');
+ const renamed=clone(c);
+ renamed.updatedAt='2026-09-30T00:01:00.000Z';
+ renamed.payload.catalogCategories=[{id:'usb',name:'Провода',words:['кабель']}];
+ const emptied=clone(renamed);
+ emptied.updatedAt='2026-09-30T00:02:00.000Z';
+ emptied.payload.catalogCategories=[];
+ const {repo}=harness([c,renamed,emptied].map(data=>({data,error:null})));
+ assert.equal((await repo.load()).catalogCategories,undefined);
+ assert.equal((await repo.load()).catalogCategories[0].name,'Провода');
+ assert.equal((await repo.load()).catalogCategories.length,0);
+});

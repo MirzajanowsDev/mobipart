@@ -43,6 +43,8 @@ import {ProductHistory} from './ProductHistory';
 import {ProductCategoryField} from './ProductCategoryField';
 import {ReportsPanel} from './ReportsPanel';
 import {ProductCard} from './ProductCard';
+import {ProductBarcodeField,ProductLabelPreview} from './ProductBarcodeField';
+import {generateProductCode} from './productLabels';
 import {CatalogExport} from './CatalogExport';
 import {DebtHistory} from './DebtHistory';
 import {DebtSummary} from './DebtSummary';
@@ -102,9 +104,9 @@ function Main({email}:{email:string}){
  const {width}=useWindowDimensions();
  const desktop=Platform.OS==='web'&&width>=design.desktop.breakpoint,wideCart=desktop&&width>=design.desktop.cartBreakpoint;
  const [catalogWidth,setCatalogWidth]=useState(width);
- const [productCategory,setProductCategory]=useState(''),[localCategories,setLocalCategories]=useState<CatalogCategory[]>(defaultCatalogCategories),[categoriesOpen,setCategoriesOpen]=useState(false);
- useEffect(()=>{if(Platform.OS!=='web')return;let live=true;void AsyncStorage.getItem('mobipart.catalogCategories').then(raw=>{if(live&&raw)setLocalCategories(readCatalogCategories(JSON.parse(raw)));}).catch(()=>{});return()=>{live=false;};},[]);
- async function saveCategories(categories:CatalogCategory[]){if(!store||access!=='admin')throw Error('Изменение категорий доступно администратору.');if(connection().offline||pendingCount)throw Error('Для сохранения категорий подключитесь к интернету.');operation.current=randomUUID();const ok=await commit({type:'catalogCategories',categories,previous:catalogCategories,expected:store.catalogCategories??null},false);if(!ok)throw Error('Не удалось сохранить категории. Обновите данные и повторите.');if(!categories.some(c=>c.id===productCategory))setProductCategory('');}
+ const [productCategory,setProductCategory]=useState(''),[legacyCategories,setLegacyCategories]=useState<CatalogCategory[]>(),[categoriesOpen,setCategoriesOpen]=useState(false);
+
+ async function saveCategories(categories:CatalogCategory[]){if(!store||access!=='admin')throw Error('Изменение категорий доступно администратору.');if(connection().offline||pendingCount)throw Error('Для сохранения категорий подключитесь к интернету.');operation.current=randomUUID();const ok=await commit({type:'catalogCategories',categories,previous:store.catalogCategories??catalogCategories,expected:store.catalogCategories??null},false);if(!ok)throw Error('Не удалось сохранить категории. Обновите данные и повторите.');if(!categories.some(c=>c.id===productCategory))setProductCategory('');}
  const [productLayout,setProductLayout]=useState<'list'|'grid'>('list'),[productOrder,setProductOrder]=useState<ProductOrder>('newest'),[productGridColumns,setProductGridColumns]=useState<ProductGridColumns>(4),[viewLoaded,setViewLoaded]=useState(false),[showPhotos,setShowPhotos]=useState(true);
  useEffect(()=>{let live=true;void AsyncStorage.getItem('mobipart.catalogView').then(raw=>{if(!live||!raw)return;const saved=JSON.parse(raw);if(typeof saved.showPhotos==='boolean')setShowPhotos(saved.showPhotos);if(saved.layout==='list'||saved.layout==='grid')setProductLayout(saved.layout);if(saved.order==='newest'||saved.order==='oldest')setProductOrder(saved.order);if([4,5,6,7,8].includes(saved.gridColumns))setProductGridColumns(saved.gridColumns);}).catch(()=>{}).finally(()=>{if(live)setViewLoaded(true);});return()=>{live=false;};},[]);
  useEffect(()=>{if(viewLoaded)void AsyncStorage.setItem('mobipart.catalogView',JSON.stringify({layout:productLayout,order:productOrder,gridColumns:productGridColumns,showPhotos})).catch(()=>{});},[productLayout,productOrder,productGridColumns,showPhotos,viewLoaded]);
@@ -133,7 +135,10 @@ function Main({email}:{email:string}){
  const [gridInputOpen,setGridInputOpen]=useState(false),[gridInput,setGridInput]=useState('4');
  const [reminderGroups,setReminderGroups]=useState({receivable:false,payable:false});
  const [store,setStore]=useState<Store|null>(null),[loading,setLoading]=useState(true),[loadError,setLoadError]=useState(''),[pendingCount,setPendingCount]=useState(0);
- const catalogCategories=useMemo(()=>store?.catalogCategories===undefined?localCategories:readCatalogCategories(store.catalogCategories),[store?.catalogCategories,localCategories]);
+ const catalogCategories=useMemo(()=>store?.catalogCategories==null?defaultCatalogCategories:readCatalogCategories(store.catalogCategories),[store?.catalogCategories]);
+ useEffect(()=>{
+  setProductCategory(selected=>catalogCategories.some(category=>category.id===selected)?selected:'');
+ },[catalogCategories]);
  const [preferredCurrency,setPreferredCurrency]=useState<Currency>('KGS');
  useEffect(()=>{let live=true;void AsyncStorage.getItem('mobipart.currency').then(value=>{if(live&&value==='USD')setPreferredCurrency('USD');}).catch(()=>{});return()=>{live=false;};},[]);
  const displayedCurrency=useMemo(()=>currencyDisplay(preferredCurrency,store?.dollarRate),[preferredCurrency,store?.dollarRate]);
@@ -145,6 +150,16 @@ function Main({email}:{email:string}){
   void AsyncStorage.setItem('mobipart.currency',next).catch(()=>{});
  }
  const [access,setAccess]=useState<AccessRole>('user');
+ const canRecoverCategories=categoriesOpen&&access==='admin'&&store!==null&&store.catalogCategories==null;
+ useEffect(()=>{
+  setLegacyCategories(undefined);
+  if(!canRecoverCategories)return;
+  let active=true;
+  void AsyncStorage.getItem('mobipart.catalogCategories').then(raw=>{
+   if(active&&raw!==null)setLegacyCategories(readCatalogCategories(JSON.parse(raw)));
+  }).catch(()=>{});
+  return()=>{active=false;};
+ },[canRecoverCategories]);
  const [branches,setBranches]=useState<Branch[]>([]);
  const showStock=Platform.OS!=='web'||access==='admin';
  const [page,setPage]=useState<Page>('Главная'),[form,setForm]=useState<Form>(null),[values,setValues]=useState<Record<string,string>>({}),[error,setError]=useState(''),[busy,setBusy]=useState(false),[toast,setToast]=useState('');
@@ -174,6 +189,8 @@ function Main({email}:{email:string}){
  const [returningSale,setReturningSale]=useState<{sale:Store['movements'][number];all:boolean}|null>(null);
  const [activityContactId,setActivityContactId]=useState('');
  const [historyProductId,setHistoryProductId]=useState('');
+ const [labelProductId,setLabelProductId]=useState('');
+ const labelProduct=labelProductId?store?.products.find(product=>product.id===labelProductId&&!product.archived):undefined;
  const [contactImportOpen,setContactImportOpen]=useState(false);
  const [productImportOpen,setProductImportOpen]=useState(false);
  const [receiptSupplier,setReceiptSupplier]=useState('');
@@ -220,7 +237,7 @@ function Main({email}:{email:string}){
  useEffect(()=>{if(desktop){searchShown.current=true;searchAnim.stopAnimation();searchAnim.setValue(1);}},[desktop,searchAnim]);
  useEffect(()=>{lastScrollY.current=0;scrollTopShown.current=false;setShowScrollTop(false);searchShown.current=true;searchAnim.stopAnimation();searchAnim.setValue(1);},[page,searchAnim]);
  function resetCart(){setCart({});setCartOrder([]);setCartDiscounts({});setCartPrices({});}
- async function switchBranch(id:string){if(id===selectedBranchId()||busy||loading||lock.current||reloading.current||switchingBranch.current)return;switchingBranch.current=true;try{if(connection().offline||(await pendingOperations()).length){setToast('Сначала подключитесь и проверьте неподтверждённые операции');return;}if(form||contactImportOpen||productImportOpen||returnCheckout||historyProductId||editingSale||Object.keys(cart).length||Object.keys(returnCart).length||receiptProducts.length||Object.keys(receiptCart).length||Object.keys(transferCart).length){setToast('Сначала завершите или отмените текущую операцию и очистите корзину');return;}const previous=selectedBranchId();setBusy(true);try{await setBranch(id);setStore(await load());setReceiptSupplier('');setIncoming([]);incomingIds.current.clear();setAccess(role());setSelectedSale('');setSelectedDebtAccount('');setSaleContactId('');setPage('Главная');setToast('Филиал выбран');}catch(e){if(previous)await setBranch(previous);setToast(errorText(e));}finally{setBusy(false);}}finally{switchingBranch.current=false;}}
+ async function switchBranch(id:string){if(id===selectedBranchId()||busy||loading||lock.current||reloading.current||switchingBranch.current)return;switchingBranch.current=true;try{if(connection().offline||(await pendingOperations()).length){setToast('Сначала подключитесь и проверьте неподтверждённые операции');return;}if(form||contactImportOpen||productImportOpen||categoriesOpen||returnCheckout||historyProductId||labelProduct||editingSale||Object.keys(cart).length||Object.keys(returnCart).length||receiptProducts.length||Object.keys(receiptCart).length||Object.keys(transferCart).length){setToast('Сначала завершите или отмените текущую операцию и очистите корзину');return;}const previous=selectedBranchId();setBusy(true);try{await setBranch(id);setStore(await load());setProductCategory('');setReceiptSupplier('');setIncoming([]);incomingIds.current.clear();setAccess(role());setSelectedSale('');setSelectedDebtAccount('');setSaleContactId('');setPage('Главная');setToast('Филиал выбран');}catch(e){if(previous)await setBranch(previous);setToast(errorText(e));}finally{setBusy(false);}}finally{switchingBranch.current=false;}}
  const currentBranch=selectedBranchId(),transferDestination=transferPeer(currentBranch);
  useEffect(()=>{
   if(Platform.OS!=='web'||!transferDestination)return;
@@ -273,8 +290,18 @@ function Main({email}:{email:string}){
   return ()=>{active=false;listener.remove();clearInterval(timer);};
  },[access,currentBranch]);
  const fail=(e:unknown)=>Alert.alert('Не удалось выполнить',e instanceof Error?e.message:String(e));
- async function reload(automatic=false){const now=Date.now();if(reloading.current||(automatic&&now-lastReloadAttempt.current<30000))return;lastReloadAttempt.current=now;reloading.current=true;if(!automatic)setLoading(true);try{const available=await initializeBranch();setBranches(available);setStore(await load());setAccess(role());setPendingCount((await pendingOperations()).length);setLoadError('');}catch(e){setLoadError(errorText(e));}finally{reloading.current=false;setLoading(false);}}
+ async function reload(automatic=false){const now=Date.now();if(reloading.current||switchingBranch.current||lock.current||(automatic&&now-lastReloadAttempt.current<30000))return;lastReloadAttempt.current=now;reloading.current=true;if(!automatic)setLoading(true);try{const available=await initializeBranch();setBranches(available);setStore(await load());setAccess(role());setPendingCount((await pendingOperations()).length);setLoadError('');}catch(e){setLoadError(errorText(e));}finally{reloading.current=false;setLoading(false);}}
  useEffect(()=>{void reload();const listener=AppState.addEventListener('change',s=>{if(s==='active'){setToday(day());void reload(true);}});return ()=>listener.remove();},[]);
+ useEffect(()=>{
+  if(access!=='user'||!currentBranch||form||busy||(page!=='Товары'&&page!=='Продажи'))return;
+  const sync=()=>{
+   if(AppState.currentState!=='active'||(Platform.OS==='web'&&document.visibilityState==='hidden'))return;
+   void reload(true);
+  };
+  sync();
+  const timer=setInterval(sync,60_000);
+  return()=>clearInterval(timer);
+ },[access,currentBranch,form,busy,page]);
  useEffect(()=>{if(store)reconcile(store).catch(()=>setNotice('Не удалось обновить локальные уведомления. Проверьте разрешение в разделе «Бот».'));},[store]);
  useEffect(()=>{if(!toast)return;const t=setTimeout(()=>setToast(''),3000);return ()=>clearTimeout(t);},[toast]);
  useEffect(()=>{if(!cartPopup)return;const t=setTimeout(()=>setCartPopup(null),2600);return ()=>clearTimeout(t);},[cartPopup]);
@@ -647,7 +674,7 @@ async function saveDraft(choice:'payment'|'receipt'){
  const categoryMenuItems=[
   {icon:'box' as const,label:'Все товары',onPress:()=>{setProductCategory('');setSearch('');}},
   ...catalogCategories.map(c=>({icon:'box' as const,label:c.name,onPress:()=>{setProductCategory(c.id);setSearch('');}})),
-  ...(Platform.OS==='web'&&access==='admin'?[{icon:'edit' as const,label:'Изменить категории',onPress:()=>setCategoriesOpen(true)}]:[]),
+  ...(access==='admin'?[{icon:'edit' as const,label:'Изменить категории',onPress:()=>setCategoriesOpen(true)}]:[]),
  ];
  const categoryMenu=<ActionMenu ellipsis title={catalogCategories.find(c=>c.id===productCategory)?.name||'Все товары'} accessibilityLabel="Категории товаров" items={categoryMenuItems}/>;
  const catalogSettings=<ActionMenu compact accessibilityLabel="Настройки каталога" items={[
@@ -679,7 +706,7 @@ async function saveDraft(choice:'payment'|'receipt'){
  function deleteDebtOperation(m:Store['movements'][number],d?:Debt){if(m.kind==='sale'){voidDocument(m.id,m.documentNumber||m.title);return;}if(access!=='admin')return;Alert.alert('Аннулировать операцию?',m.kind==='payment'?'Платёж будет отменён, долг и денежное движение пересчитаны.':'Начальный долг будет отменён. При наличии погашений сначала отмените платежи.',[{text:'Отмена',style:'cancel'},{text:'Аннулировать',style:'destructive',onPress:()=>{operation.current=randomUUID();if(m.kind==='payment')void commit({type:'paymentVoid',paymentId:m.id,expectedMovement:m},false);else if(d)void commit({type:'debtVoid',debtId:d.id,expectedDebt:d},false);}}]);}
  async function sendReceipt(mode:'print'|'share',format:'a4'|'thermal58'|'thermal80'='a4'){if(!activeReceipt||docLock.current)return;docLock.current=true;setDocBusy(true);try{await outputReceipt(activeReceipt,mode,access==='admin',format);}catch(e){fail(e);}finally{docLock.current=false;setDocBusy(false);}}
  function renderScreenItem({item:row}:{item:ScreenItem}){
-  if(row.kind==='product')return <View style={columns>1?{flex:1,maxWidth:(catalogWidth-36-(columns-1)*12)/columns}:undefined}><ProductCard catalogWidth={catalogWidth} showPhotos={showPhotos} layout={productLayout} product={page==='Продажи'?productById.get(row.item.id)||row.item:row.item} selling={isCounter} returning={isReturn||isReceipt} admin={access==='admin'} showStock={showStock} quantity={activeCart[row.item.id]||0} onAdd={addProduct} onEdit={editProduct} onCopy={copyProduct} onHistory={p=>setHistoryProductId(p.id)} onPurchase={purchaseProduct} onArchive={changeProductArchive}/></View>;
+  if(row.kind==='product')return <View style={columns>1?{flex:1,maxWidth:(catalogWidth-36-(columns-1)*12)/columns}:undefined}><ProductCard catalogWidth={catalogWidth} showPhotos={showPhotos} layout={productLayout} product={page==='Продажи'?productById.get(row.item.id)||row.item:row.item} selling={isCounter} returning={isReturn||isReceipt} admin={access==='admin'} showStock={showStock} quantity={activeCart[row.item.id]||0} onAdd={addProduct} onEdit={editProduct} onCopy={copyProduct} onHistory={p=>setHistoryProductId(p.id)} onPrintLabel={page==='Товары'?p=>setLabelProductId(p.id):undefined} onPurchase={purchaseProduct} onArchive={changeProductArchive}/></View>;
   if(row.kind==='debt'){
    const a=row.item;
    const unpaid=a.debts.filter(d=>d.total>d.paid);
@@ -701,6 +728,10 @@ async function saveDraft(choice:'payment'|'receipt'){
  function productFields(v:(key:string)=>string,change:(key:string,value:string)=>void,receiptId?:string){
   const input=(key:string,label:string,numeric=false)=><Field key={key} label={label} value={v(key)} onChange={value=>change(key,value)} numeric={numeric}/>;
   const rate=store?.dollarRate??0,canUseUSD=validDollarRate(rate),usd=v('priceCurrency')==='USD';
+  let labelPrice='';
+  if(v(usd&&v('priceUSDSet')?'priceUSD':'price').trim()){
+   try{labelPrice=format(productPrice(v,'price'));}catch{}
+  }
   const keys:('price'|'cost'|'dealerPrice')[]=access==='admin'?['price','cost','dealerPrice']:['price','dealerPrice'];
   function switchProductCurrency(next:Currency){
    setError('');
@@ -725,7 +756,10 @@ async function saveDraft(choice:'payment'|'receipt'){
   return <View style={{flexDirection:desktop?'row':'column',gap:16,alignItems:'stretch'}}><View style={{flex:desktop?3:undefined,minWidth:0,gap:12}}>
  <Card><Title>Основное</Title>{input('name','Название товара *')}{input('article','Артикул (необязательно)')}<Label>Валюта цен</Label><View style={styles.actions}><Button title="Сом" secondary={usd} disabled={busy} onPress={()=>switchProductCurrency('KGS')}/><Button title="Доллар" secondary={!usd} disabled={busy||!canUseUSD} onPress={()=>switchProductCurrency('USD')}/></View>{usd&&canUseUSD?<Label>{'1 USD = '+(rate/100).toLocaleString('ru-RU')+' сом. Цены сохраняются в сомах.'}</Label>:!canUseUSD&&<Label>Для ввода в долларах задайте курс филиала в настройках.</Label>}<View style={styles.formColumns}><View style={styles.formColumn}>{input('qty',receiptId?'Количество в накладной *':form==='product'?'Количество при добавлении *':'Количество на складе *',true)}</View>{access==='admin'&&<View style={styles.formColumn}>{input('minimum','Минимальный остаток *',true)}</View>}<View style={styles.formColumn}>{priceInput('price','Оптовая цена')}</View><View style={styles.formColumn}>{priceInput('dealerPrice','Дилерская цена')}</View>{access==='admin'&&<View style={styles.formColumn}>{priceInput('cost','Закупочная цена')}</View>}<View style={styles.formColumn}>{input('unit','Ед. измерения')}</View><View style={[styles.formColumn,{zIndex:30}]}><ProductCategoryField categories={catalogCategories} value={v('category')} onChange={value=>change('category',value)} /></View></View>{access==='user'&&<Label>Закупочная цена скрыта для роли «Пользователь».</Label>}</Card></View><View style={{flex:desktop?2:undefined,minWidth:0,gap:12}}>
  <Card><Title>Фото товара</Title><PhotoEditor uri={v('photoUri')} busy={busy} onPick={camera=>void choosePhoto(camera,receiptId)} onRemove={()=>change('photoUri','')}/></Card>
-  <Card><View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8}}><Title>QR / штрихкод</Title><Label>Необязательно</Label></View><Field label="Штрихкод / QR-код" value={v('code')} onChange={x=>change('code',x)}/><Button secondary icon="scan" title="Сканировать код" disabled={busy} onPress={()=>startScan('product',receiptId)}/>{!receiptId&&duplicateProducts.length>0&&<><Label>С этим кодом уже есть {duplicateProducts.length} товар(а). Выберите существующий ниже или сохраните отдельный товар с собственным названием и ценами.</Label>{duplicateProducts.map(p=><Row key={p.id} title={p.name} sub={`Продажа ${format(p.price)}${showStock?` · остаток ${p.stock}`:''}`} value={access==='admin'?`Закупка ${format(p.cost)}`:undefined} onPress={()=>{setForm(null);setPage('Товары');setSearch(p.code);}}/>)}</>}<Label>Нет кода? Оставьте поле пустым. Название и цену заполните вручную.</Label></Card>
+  <Card><View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8}}><Title>QR / штрихкод</Title><Label>Необязательно</Label></View><Field label="Штрихкод / QR-код" value={v('code')} onChange={x=>change('code',x)}/><ProductBarcodeField product={{name:v('name'),article:v('article'),code:v('code'),priceText:labelPrice}} busy={busy} onGenerate={()=>{
+   const codes=[...(store?.products||[]).map(product=>product.code),...receiptProducts.map(product=>product.code),...receiptFields.map(row=>row.values.code||'')];
+   change('code',generateProductCode(codes,()=>Number.parseInt(randomUUID().replace(/-/g,'').slice(0,12),16)));
+  }}/><Button secondary icon="scan" title="Сканировать код" disabled={busy} onPress={()=>startScan('product',receiptId)}/>{!receiptId&&duplicateProducts.length>0&&<><Label>С этим кодом уже есть {duplicateProducts.length} товар(а). Выберите существующий ниже или сохраните отдельный товар с собственным названием и ценами.</Label>{duplicateProducts.map(p=><Row key={p.id} title={p.name} sub={`Продажа ${format(p.price)}${showStock?` · остаток ${p.stock}`:''}`} value={access==='admin'?`Закупка ${format(p.cost)}`:undefined} onPress={()=>{setForm(null);setPage('Товары');setSearch(p.code);}}/>)}</>}<Label>Нет кода? Оставьте поле пустым. Название и цену заполните вручную.</Label></Card>
  <Label>{receiptId?'Товар появится на складе после проведения накладной.':form==='product'?'Указанное количество сразу попадёт в остаток товара.':'Все изменения сохранятся в Supabase.'}</Label></View></View>;
  }
  function beginReturn(){
@@ -786,6 +820,12 @@ async function saveDraft(choice:'payment'|'receipt'){
    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>{settingsSection==='Оформление'&&<ThemeSettings/>}{settingsSection==='Поиск товаров'&&<Card><View style={{flexDirection:'row',alignItems:'center',gap:12}}><View style={{flex:1}}><Title>Автофокус поиска</Title><Label>На компьютере курсор сразу в строке поиска при открытии каталога.</Label></View><Switch accessibilityLabel="Автофокус поиска товаров" disabled={!searchPreferenceReady} value={searchAutofocus} onValueChange={changeSearchAutofocus}/></View></Card>}{access==='admin'&&settingsSection==='Название магазина'&&<StoreNameSettings key={store.name} name={store.name} busy={busy||pendingCount>0||connection().offline} onSave={(name,expected)=>{operation.current=randomUUID();void commit({type:'storeName',name,expected},false);}}/>}{access==='admin'&&settingsSection==='Курс доллара'&&<DollarRateSettings key={store.dollarRate??'no-rate'} rate={store.dollarRate} busy={busy||pendingCount>0||connection().offline} onSave={(rate,expected)=>{operation.current=randomUUID();void commit({type:'dollarRate',rate,expected},false);}}/>}{access==='admin'&&settingsSection==='Реквизиты документов'&&<ReceiptSettings key={JSON.stringify(store.receiptDetails||{})} details={store.receiptDetails||{address:'',instagram:''}} busy={busy||pendingCount>0||connection().offline} onSave={(details,expected)=>{operation.current=randomUUID();void commit({type:'receiptDetails',...details,expected},false);}}/>}{settingsSection==='Аккаунт'&&<><Title>Аккаунт</Title><Label>{login}</Label><Label>Роль: {access==='admin'?'Администратор':'Пользователь'}. Данные магазина синхронизируются с Supabase.</Label><Button secondary title="Выйти" onPress={()=>{if(pendingCount){Alert.alert('Сначала проверьте операции','Есть запросы без подтверждения сервера.');return;}void clearReminders().then(clearLocal).then(()=>supabase.auth.signOut({scope:'local'})).then(({error})=>{if(error)fail(error);}).catch(fail);}}/></>}{access==='admin'&&settingsSection==='Резервная выгрузка'&&<Card><Title>Резервная выгрузка</Title><Label>JSON содержит товары, контакты и операции, без паролей. Фотографии хранятся в защищённом облаке.</Label><Button secondary title="Выгрузить данные JSON" onPress={()=>void exportData(store,'json').catch(fail)}/></Card>}</ScrollView>
   </View></View>
  </Modal>
+ {labelProduct&&access==='admin'&&<ProductLabelPreview product={{...labelProduct,priceText:format(labelProduct.price)}} onClose={()=>setLabelProductId('')} saveGenerated onGenerate={async()=>{
+  if(lock.current||pendingCount||connection().offline)throw Error('Подключитесь к интернету и завершите неподтверждённые операции.');
+  const code=generateProductCode(store.products.map(product=>product.code),()=>Number.parseInt(randomUUID().replace(/-/g,'').slice(0,12),16));
+  operation.current=randomUUID();
+  if(!await commit({type:'productUpdate',expectedProduct:labelProduct,product:{...labelProduct,code}},false))throw Error('Не удалось сохранить штрихкод. Обновите данные и повторите.');
+ }}/>}
  {historyProductId&&access==='admin'&&store.products.find(p=>p.id===historyProductId)&&<ProductHistory key={historyProductId} product={store.products.find(p=>p.id===historyProductId)!} store={store} onClose={()=>setHistoryProductId('')}/>}
  {isTransfer&&transferCheckout&&transferDestination&&<Modal visible transparent animationType="fade" onRequestClose={()=>{if(!busy)setTransferCheckout(false);}}>
   <View style={styles.modalScrim}><View style={{width:'100%',maxWidth:680,maxHeight:'90%',alignSelf:'center'}}>
@@ -800,10 +840,10 @@ async function saveDraft(choice:'payment'|'receipt'){
  </Modal>}
  {receiptCheckout&&access==='admin'&&<ReceiptCheckout store={store} items={receiptRows.map(row=>({...row,product:row.isNew?(receiptProducts.find(p=>p.id===row.product.id)||row.product):row.product}))} busy={busy} blocked={pendingCount>0||connection().offline} onQuantityChange={cartWidgetProps.onChangeQty} onClose={()=>setReceiptCheckout(false)} onConfirm={async command=>{const ok=await saveStock(command);if(ok){setReceiptCart({});setReceiptOrder([]);setReceiptCheckout(false);}return ok;}}/>}
  <Modal visible={gridInputOpen} transparent animationType="fade" onRequestClose={()=>setGridInputOpen(false)}><View style={styles.modalScrim}><View style={{width:'100%',maxWidth:380,alignSelf:'center'}}><Card><Title>Карточек в ряду</Title><Label>Укажите целое число от 4 до 8.</Label><TextInput accessibilityLabel="Количество карточек в ряду" keyboardType="number-pad" value={gridInput} onChangeText={setGridInput} style={styles.input}/><View style={styles.actions}><Button secondary title="Отмена" onPress={()=>setGridInputOpen(false)}/><Button title="Сохранить" disabled={!/^[4-8]$/.test(gridInput)} onPress={()=>{setProductGridColumns(Number(gridInput) as ProductGridColumns);setGridInputOpen(false);}}/></View></Card></View></View></Modal>
- {productImportOpen&&access==='admin'&&<ProductImportPanel products={store.products} categories={catalogCategories} expectedCategories={store.catalogCategories??null} busy={busy} saveError={error} blocked={connection().offline||pendingCount>0} onClose={()=>setProductImportOpen(false)} onSave={saveStock}/>}
+ {productImportOpen&&access==='admin'&&<ProductImportPanel categories={catalogCategories} expectedCategories={store.catalogCategories??null} busy={busy} saveError={error} blocked={connection().offline||pendingCount>0} onClose={()=>setProductImportOpen(false)} onSave={saveStock}/>}
  {contactImportOpen&&access==='admin'&&<ContactImportPanel contacts={store.contacts} busy={busy} saveError={error} blocked={connection().offline||pendingCount>0} onClose={()=>setContactImportOpen(false)} onSave={saveStock}/>}
  {catalogExportOpen&&access==='admin'&&<CatalogExport products={store.products} categories={catalogCategories} storeName={store.name} onClose={()=>setCatalogExportOpen(false)}/>}
- {Platform.OS==='web'&&<CatalogCategoriesEditor visible={categoriesOpen} categories={catalogCategories} onClose={()=>setCategoriesOpen(false)} onSave={saveCategories}/>}
+ {access==='admin'&&<CatalogCategoriesEditor visible={categoriesOpen} categories={catalogCategories} legacyCategories={canRecoverCategories?legacyCategories:undefined} onClose={()=>setCategoriesOpen(false)} onSave={saveCategories}/>}
  {activityContact&&<ContactActivity key={activityContact.id} store={store} contact={activityContact} branch={branches.find(branch=>branch.id===currentBranch)?.name||''} receivable={contactBalances.get(activityContact.id)?.receivable||0} payable={contactBalances.get(activityContact.id)?.payable||0} onHistory={side=>{setActivityContactId('');setSelectedDebtAccount(side+':contact:'+activityContact.id);}} onClose={()=>setActivityContactId('')}/>}
    {debtSummaryOpen&&<DebtSummary store={store} branch={branches.find(branch=>branch.id===currentBranch)?.name||''} onClose={()=>setDebtSummaryOpen(false)}/>}
    {!!selectedDebtAccount&&<DebtHistory store={store} accountId={selectedDebtAccount} paymentsOnly={debtView.paymentsOnly} admin={access==='admin'} busy={busy} onAdd={(contactId,side)=>{setSelectedDebtAccount('');open('debt',{contactId,side});}} onEditDebt={editDebt} onEditPayment={editPayment} onEditSale={m=>editSale(m.id,m.documentNumber||m.title)} onDocument={m=>{setSelectedDebtAccount('');showSaleDocument(m.id);}} onReturn={m=>openReturn(m)} onDelete={deleteDebtOperation} onClose={()=>setSelectedDebtAccount('')} onPayment={d=>{setSelectedDebtAccount('');open('payment',{debtId:d.id,amount:String((d.total-d.paid)/100)});}} onSale={contactId=>{setEditingSale(null);resetCart();setSaleContactId(contactId);setSelectedDebtAccount('');navigate('Продажи');}}/>}

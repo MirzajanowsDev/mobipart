@@ -39,5 +39,5 @@ PY
 cd android
 ./gradlew assembleRelease --no-daemon --max-workers=2 -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
 mkdir -p ../release
-cp app/build/outputs/apk/release/app-release.apk ../release/Mobipart-1.1.5.apk
-printf '\nAPK: release/Mobipart-1.1.5.apk\nKeep mobipart-signing safe for future updates.\n'
+cp app/build/outputs/apk/release/app-release.apk ../release/Mobipart-1.1.10.apk
+printf '\nAPK: release/Mobipart-1.1.10.apk\nKeep mobipart-signing safe for future updates.\n'

@@ -7,9 +7,9 @@ import {ActionMenu,Icon,Label,type MenuAction,useTheme} from './ui';
 import {design} from './designTokens';
 import {counterColumns} from './catalogView';
 
-type Props={catalogWidth?:number;product:Product;layout?:'list'|'grid';selling:boolean;returning?:boolean;admin:boolean;showStock?:boolean;showPhotos?:boolean;quantity:number;onAdd:(id:string,fromX:number,fromY:number)=>void;onEdit:(product:Product)=>void;onCopy?:(product:Product)=>void;onHistory:(product:Product)=>void;onPurchase:(product:Product)=>void;onArchive:(product:Product,archived:boolean)=>void};
+type Props={catalogWidth?:number;product:Product;layout?:'list'|'grid';selling:boolean;returning?:boolean;admin:boolean;showStock?:boolean;showPhotos?:boolean;quantity:number;onAdd:(id:string,fromX:number,fromY:number)=>void;onEdit:(product:Product)=>void;onCopy?:(product:Product)=>void;onHistory:(product:Product)=>void;onPrintLabel?:(product:Product)=>void;onPurchase:(product:Product)=>void;onArchive:(product:Product,archived:boolean)=>void};
 
-export const ProductCard=memo(function ProductCard({product:p,catalogWidth,layout='list',selling,returning=false,admin,showStock=true,showPhotos=true,quantity,onAdd,onEdit,onCopy,onHistory,onPurchase,onArchive}:Props){
+export const ProductCard=memo(function ProductCard({product:p,catalogWidth,layout='list',selling,returning=false,admin,showStock=true,showPhotos=true,quantity,onAdd,onEdit,onCopy,onHistory,onPrintLabel,onPurchase,onArchive}:Props){
  const {format}=useCurrencyDisplay();
  const {C,styles}=useTheme();
  const {width}=useWindowDimensions();
@@ -21,6 +21,7 @@ export const ProductCard=memo(function ProductCard({product:p,catalogWidth,layou
  const historyAction:MenuAction={icon:'chart',label:'История товара',onPress:()=>onHistory(p)};
  const actions:MenuAction[]=selling?[addAction]:!admin?[]:p.archived?[historyAction,{icon:'restore',label:restorable?'Восстановить':'Срок истёк',disabled:!restorable,onPress:()=>onArchive(p,false)}]:[
   historyAction,
+  ...(onPrintLabel?[{icon:'print' as const,label:'Печать этикетки',onPress:()=>onPrintLabel(p)}]:[]),
   {icon:'edit',label:'Изменить',onPress:()=>onEdit(p)},
   ...(onCopy?[{icon:'draft' as const,label:'Копировать товар',onPress:()=>onCopy(p)}]:[]),
   {icon:'plus',label:'Пополнить',onPress:()=>onPurchase(p)},

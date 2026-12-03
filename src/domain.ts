@@ -175,11 +175,9 @@ export function apply(state: Store, command: Command, id: string, at: string): S
   assert(JSON.stringify(s.catalogCategories??null)===JSON.stringify(command.expectedCategories),'Категории изменились. Обновите данные.');
   const categories=readCatalogCategories(command.categories);assert(categories.length<=100,'Не больше 100 категорий.');
   assert(command.products.length>0&&command.products.length<=2000,'Проверьте список товаров.');
-  const articles=new Set(s.products.map(p=>(p.article||'').trim().toLocaleLowerCase()).filter(Boolean));
   for(const [index,p] of command.products.entries()){
    const name=p.name.trim(),article=(p.article||'').trim(),category=p.category.trim()||'Прочее';
    assert(name.length>0&&name.length<=120&&article.length<=100&&category.length<=100&&Number.isSafeInteger(p.stock)&&p.stock>=0&&p.stock<=1000000,'Проверьте данные товара.');
-   assert(!article||!articles.has(article.toLocaleLowerCase()),'Артикул уже существует. Обновите данные.');if(article)articles.add(article.toLocaleLowerCase());
    [p.price,p.cost,p.wholesalePrice,p.dealerPrice].forEach(value=>nonnegative(value??0));
    s.products.push({id:id+'-import-'+index,name,article,category,stock:p.stock,price:p.price??0,cost:p.cost??0,wholesalePrice:p.wholesalePrice??0,dealerPrice:p.dealerPrice??0,minimum:3,unit:'шт.',code:''});
   }
