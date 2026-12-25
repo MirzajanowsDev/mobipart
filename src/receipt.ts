@@ -5,26 +5,34 @@ import type {Store,DocumentLine,Movement} from './domain';
 
 export const receiptAdministrator='Mobipart';
 export const saleDocumentTitle=(_number:string)=>'Товарный чек';
-export const hasSaleDocument=(sale:Movement)=>sale.kind==='sale'&&!sale.voided&&sale.documentEnabled!==false;
+export const hasSaleDocument=(sale:Movement)=>sale.kind==='sale'&&!sale.voided&&!sale.documentHidden&&sale.documentEnabled!==false;
 
 export type Receipt={rateAtOperation?:number;currencyNotice?:string;documentCurrency?:DocumentCurrency;stockDocument?:{title:string;party:string;showAmounts:boolean;source?:string;refund?:number;debtReduction?:number};returnedAmount?:number;refundedAmount?:number;returnedLines?:DocumentLine[];number:string;at:string;asOf:string;storeName:string;address:string;instagram:string;phone?:string;sellerEmail?:string;sellerLogin?:string;customerName:string;customerPhone?:string;customerDebt?:number;lines:DocumentLine[];subtotal:number;discount:number;discountPercent:number;total:number;paid:number;initialPaid:number;subsequentPaid:number;paymentMethod:'cash'|'transfer';cashPaid:number;transferPaid:number;remaining:number;due:string;dueTime?:string;status:string};
+export function movementDocumentNumber(m:Movement):string{
+ return m.documentNumber||(m.kind==='sale'?'Товарный чек':(m.kind==='return'?'ВЗ-':'ФП-')+m.id.replace(/-/g,'').slice(0,12).toUpperCase());
+}
 export function stockReceipt(store:Store,m:Movement):Receipt{
+ if(m.documentHidden)throw Error('Документ в корзине.');
  const returning=m.kind==='return',supplier=m.stockDocument==='supplierReceipt';
- const lines=m.lines||[],subtotal=lines.reduce((total,line)=>total+lineTotal(line),0);
+ const transfer=m.stockDocument==='branchTransferSend'||m.stockDocument==='branchTransferAccept';
+ const pricesShown=transfer&&!!m.lines?.length&&m.lines.every(line=>line.transferUnitPrice!==undefined);
+ const lines=(m.lines||[]).map(line=>pricesShown?{...line,price:line.transferUnitPrice!}:line);
+ const subtotal=lines.reduce((total,line)=>total+lineTotal(line),0);
  const sale=returning?store.movements.find(item=>item.id===m.saleId):undefined;
  const supplierDebt=supplier?store.debts.find(debt=>debt.id===m.debtId):undefined;
- return {rateAtOperation:returning?(sale?.rateAtOperation??(sale?.documentCurrency?.currency==='USD'?sale.documentCurrency.dollarRate:undefined)):m.rateAtOperation,documentCurrency:returning?sale?.documentCurrency:m.documentCurrency,number:m.documentNumber||(returning?'ВЗ-':'ФП-')+m.id.replace(/-/g,'').slice(0,12).toUpperCase(),
+ return {rateAtOperation:returning?(sale?.rateAtOperation??(sale?.documentCurrency?.currency==='USD'?sale.documentCurrency.dollarRate:undefined)):m.rateAtOperation,documentCurrency:returning?sale?.documentCurrency:m.documentCurrency,number:movementDocumentNumber(m),
   at:m.at,asOf:m.at,storeName:store.name,address:store.receiptDetails?.address||'',instagram:store.receiptDetails?.instagram||'',
   phone:store.receiptDetails?.phone??defaultReceiptPhone,lines,subtotal,total:returning?-m.revenue:subtotal,
   discount:0,discountPercent:0,customerName:m.customerName||'',paid:supplier?Math.max(0,-m.cash):0,initialPaid:supplier?Math.max(0,-m.cash):0,subsequentPaid:0,cashPaid:0,transferPaid:0,
   remaining:supplier?m.amount??0:0,due:supplierDebt?.due||'',paymentMethod:m.paymentMethod||'cash',status:'',
   stockDocument:{title:returning?'Документ возврата':supplier?'Номенклатурная накладная':'Межфилиальная передача',
    party:returning?'Клиент: '+(m.customerName||'не указан'):supplier?'Поставщик: '+(m.customerName||'не указан'):m.title,
-   showAmounts:returning||supplier,source:sale?.documentNumber,refund:returning?-m.cash:undefined,debtReduction:returning?m.debtReduction||0:undefined}};
+   showAmounts:returning||supplier||pricesShown,source:sale?.documentNumber,refund:returning?-m.cash:undefined,debtReduction:returning?m.debtReduction||0:undefined}};
 }
 export function saleReceipt(s:Store,saleId:string,asOf=new Date().toISOString()):Receipt{
  const sales=s.movements.filter(m=>m.kind==='sale'),index=sales.findIndex(m=>m.id===saleId),sale=sales[index];
  if(sale?.voided)throw Error('Документ аннулирован.');
+ if(sale?.documentHidden)throw Error('Документ в корзине.');
  if(sale?.documentEnabled===false)throw Error('Продажа оформлена без документа A4.');
  if(!sale||!sale.lines?.length)throw Error('У этой операции нет сохранённых строк продажи для документа.');
  const subtotal=sale.lines.reduce((sum,l)=>sum+l.qty*l.price,0),discount=sale.discount||0,discountPercent=sale.discountPercent||0,originalTotal=subtotal-discount;
@@ -68,8 +76,7 @@ export function saleReceiptDisplay(r:Receipt){
  for(const line of r.returnedLines||[])returned.set(line.productId,(returned.get(line.productId)||0)+line.qty);
  const lines=r.lines.map(line=>({...line,qty:line.qty-(returned.get(line.productId)||0)})).filter(line=>line.qty>0);
  const subtotal=lines.reduce((sum,line)=>sum+line.qty*line.price,0);
- const status=returned.size&&r.total===0?'Закрыто':r.remaining===0?'':r.paid===0?'В долг':'Частичная оплата';
- return {lines,subtotal,discount:subtotal-r.total,status};
+ return {lines,discount:subtotal-r.total};
 }
 
 function stockReceiptHTML(r:Receipt,width?:58|80){
@@ -91,22 +98,21 @@ function stockReceiptHTML(r:Receipt,width?:58|80){
 }
 
 /** No external resources or scripts. Text is escaped, prices and units are sale snapshots. */
-export function receiptHTML(r:Receipt,{showDiscount=true}:{showDiscount?:boolean}={}):string{
+export function receiptHTML(r:Receipt):string{
  if(r.stockDocument)return stockReceiptHTML(r);
- const e=receiptEscape,buyer=[r.customerName,r.customerPhone].filter(Boolean).join(' · '),{amount:m,unit}=documentMoney(r.documentCurrency),d=saleReceiptDisplay(r),withDiscount=showDiscount||r.lines.some(l=>l.discount!==undefined);
+ const e=receiptEscape,buyer=r.customerName,{amount:m,unit}=documentMoney(r.documentCurrency),d=saleReceiptDisplay(r);
  return `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${e(r.number)}</title><style>
  @page{size:A4 portrait;margin:16mm 10mm}*{box-sizing:border-box}body{-webkit-print-color-adjust:exact;print-color-adjust:exact;margin:0;width:100%;font-family:Arial,'DejaVu Sans',sans-serif;font-size:9pt;line-height:1.3;color:#20263d;background:white}
- .top{display:flex;gap:5mm;align-items:flex-start;justify-content:space-between;border-bottom:1.5px solid #5665d8;padding-bottom:10.5px;margin-bottom:13.5px}.heading{flex:1;min-width:0}.brand{font-size:9pt;color:#5665d8;font-weight:bold;letter-spacing:.75px}h1{font-size:16.5pt;margin:5.25px 0 3px;font-weight:700}.meta{color:#59627b;font-size:8.5pt}.badge{display:inline-block;border:.75px solid #5665d8;padding:3px 9px;margin-top:7.5px;border-radius:3px;font-weight:bold;color:#303b82}.buyer{margin:0 0 13.5px;overflow-wrap:anywhere}
+ .top{display:flex;gap:5mm;align-items:flex-start;justify-content:space-between;border-bottom:1.5px solid #5665d8;padding-bottom:10.5px;margin-bottom:13.5px}.heading{flex:1;min-width:0}.brand{font-size:9pt;color:#5665d8;font-weight:bold;letter-spacing:.75px}h1{font-size:16.5pt;margin:5.25px 0 3px;font-weight:700}.meta{color:#59627b;font-size:8.5pt}.buyer{margin:0 0 13.5px;overflow-wrap:anywhere}
  table{border-collapse:collapse;width:100%;table-layout:fixed}thead{display:table-header-group}th{background:#eef0ff;color:#303b82;font-size:8.5pt;text-align:left;font-weight:bold}th,td{padding:3px 4px;border:1.5pt solid #111111;vertical-align:top;overflow-wrap:anywhere;word-wrap:break-word}tbody tr{break-inside:avoid;page-break-inside:avoid}.num{text-align:right;font-variant-numeric:tabular-nums}.center{text-align:center}.item-name{word-break:break-word}
- .summary{margin:15px 0 0 auto;width:64%;break-inside:avoid;page-break-inside:avoid}.summary td{border:0;padding:3px 0}.summary .total td{border-top:1.5px solid #5665d8;font-size:9.75pt;font-weight:bold;padding-top:5px}.summary .balance td{font-weight:bold;color:#303b82}.notes{width:46%;font-size:7.5pt;line-height:1.4;color:#59627b;overflow-wrap:anywhere;break-inside:avoid;page-break-inside:avoid}
- </style></head><body><div class="top"><div class="heading"><div class="brand">${e(r.storeName)}</div><h1>${saleDocumentTitle(r.number)}</h1><div class="meta">№ ${e(r.number)} · ${e(receiptDate(r.at))}</div>${d.status?`<div class="badge">${e(d.status)}</div>`:''}</div><div class="notes">Оплаты учтены на ${e(receiptDate(r.asOf))}.<br>${r.address?`Адрес: ${e(r.address)}<br>`:''}${r.phone?`Телефон: <b>${e(r.phone)}</b><br>`:""}${r.instagram?`Instagram: <b>${e(r.instagram)}</b><br>`:''}Спасибо за покупку!</div></div>
- ${r.currencyNotice?`<div class="buyer">${e(r.currencyNotice)}</div>`:''}<div class="buyer">Администратор: ${e(receiptAdministrator)}<br>Покупатель: ${buyer?e(buyer):'не указан'}<br>Наличные: ${m(r.cashPaid)} ${unit} · Перевод: ${m(r.transferPaid)} ${unit}</div>
+ .summary{margin:15px 0 0 auto;width:64%;break-inside:avoid;page-break-inside:avoid}.summary td{border:0;padding:3px 0}.summary .total td{border-top:1.5px solid #5665d8;font-size:9.75pt;font-weight:bold;padding-top:5px}.notes{width:46%;font-size:7.5pt;line-height:1.4;color:#59627b;overflow-wrap:anywhere;break-inside:avoid;page-break-inside:avoid}
+ </style></head><body><div class="top"><div class="heading"><div class="brand">${e(r.storeName)}</div><h1>${saleDocumentTitle(r.number)}</h1><div class="meta">№ ${e(r.number)} · ${e(receiptDate(r.at))}</div></div><div class="notes">Спасибо за покупку!</div></div>
+ ${r.currencyNotice?'<div class="buyer">'+e(r.currencyNotice)+'</div>':''}<div class="buyer">Администратор: ${e(receiptAdministrator)}<br>Покупатель: ${buyer?e(buyer):'не указан'}</div>
  <table aria-label="Товары"><colgroup><col style="width:6%"><col style="width:40%"><col style="width:10%"><col style="width:10%"><col style="width:16%"><col style="width:18%"></colgroup><thead><tr><th class="center">№</th><th>Название</th><th class="num">Кол-во</th><th class="center">Ед. изм.</th><th class="num">Цена, ${unit}</th><th class="num">Сумма, ${unit}</th></tr></thead><tbody>${d.lines.map((l,i)=>`<tr><td class="center">${i+1}</td><td class="item-name">${e(l.name)}</td><td class="num">${e(l.qty)}</td><td class="center">${e(l.unit||'шт.')}</td><td class="num">${m(l.price)}</td><td class="num">${m(l.qty*l.price)}</td></tr>`).join('')}</tbody></table>
  <table class="summary"><tbody>
- ${withDiscount?`<tr><td>Сумма товаров</td><td class="num">${m(d.subtotal)} ${unit}</td></tr>${d.discount?`<tr><td>Скидка${r.discountPercent&&!r.returnedLines?.length?` (${(r.discountPercent/100).toLocaleString('ru-RU')}%)`:''}</td><td class="num">−${m(d.discount)} ${unit}</td></tr>`:''}`:''}
  <tr class="total"><td>Итого</td><td class="num">${m(r.total)} ${unit}</td></tr>
- ${!r.refundedAmount?`<tr><td>Получено при продаже</td><td class="num">${m(r.initialPaid)} ${unit}</td></tr>${r.subsequentPaid?`<tr><td>Погашено позже</td><td class="num">${m(r.subsequentPaid)} ${unit}</td></tr>`:''}`:''}
- <tr><td>Всего получено</td><td class="num">${m(r.paid)} ${unit}</td></tr><tr class="balance"><td>Долг по этому документу</td><td class="num">${m(r.remaining)} ${unit}</td></tr>${r.customerDebt!==undefined?`<tr class="balance"><td>Общий долг контакта</td><td class="num">${m(r.customerDebt)} ${unit}</td></tr>`:''}${r.remaining&&r.due?`<tr><td>Оплатить до</td><td class="num">${e(r.due.split('-').reverse().join('.'))}${r.dueTime?` в ${e(r.dueTime)}`:''}</td></tr>`:''}</tbody></table>
+ <tr><td>Получено</td><td class="num">${m(r.paid)} ${unit}</td></tr>
+ </tbody></table>
  </body></html>`;
 }
 
@@ -116,7 +122,7 @@ export function thermalReceiptHTML(r:Receipt,width:58|80,{showDiscount=true}:{sh
  const e=receiptEscape,buyer=[r.customerName,r.customerPhone].filter(Boolean).join(' · '),{amount:m,unit}=documentMoney(r.documentCurrency),d=saleReceiptDisplay(r),currency=width===80?(unit==='USD'?' USD':''):' '+unit;
  const row=(label:string,value:string)=>`<div class="row"><span>${e(label)}</span><strong>${value}</strong></div>`;
  return `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${e(r.number)}</title><style>
- @page{margin:0}*{box-sizing:border-box}body{margin:0;padding:3mm;width:${width}mm;max-width:100%;font:${width===58?'7.5':'8'}pt/1.08 Arial,'DejaVu Sans',sans-serif;color:#000;background:#fff;overflow-wrap:anywhere}.center{text-align:center}.brand{font-size:1.2em;font-weight:bold}.heading{line-height:1.15;text-transform:uppercase}.ticket{display:flex;justify-content:space-between;gap:2mm;align-items:start;margin-top:1.5mm}.ticket strong{min-width:0}.ticket time{text-align:right;flex-shrink:0}.buyer{margin-top:0.5mm}.sep{border-top:1px dashed #000;margin:1mm 0}.double{border-top:3px double #000}.row{display:flex;justify-content:space-between;gap:1.5mm}.row>*{min-width:0}.row strong{text-align:right;flex-shrink:0;max-width:60%}.item{margin-bottom:0.2mm;break-inside:avoid}.item-name{overflow-wrap:anywhere}.item-detail{text-align:right;font-variant-numeric:tabular-nums}.total{font-size:1.08em}.foot{font-size:${width===58?'7.5':'8.5'}pt;line-height:1.15;margin-top:1mm}
+ @page{margin:0}*{box-sizing:border-box}body{margin:0;padding:3mm;width:${width}mm;max-width:100%;font:${width===58?"7.5pt/1.08 Arial,'DejaVu Sans',sans-serif":"8pt/1.06 Consolas,'Lucida Console',monospace"};color:#000;background:#fff;overflow-wrap:anywhere}.center{text-align:center}.brand{font-size:1.2em;font-weight:bold}.heading{line-height:1.15;text-transform:uppercase}.ticket{display:flex;justify-content:space-between;gap:2mm;align-items:start;margin-top:1.5mm}.ticket strong{min-width:0}.ticket time{text-align:right;flex-shrink:0}.buyer{margin-top:0.5mm}.sep{border-top:1px dashed #000;margin:1mm 0}.double{border-top:3px double #000}.row{display:flex;justify-content:space-between;gap:1.5mm}.row>*{min-width:0}.row strong{text-align:right;flex-shrink:0;max-width:60%}.item{margin-bottom:0.2mm;break-inside:avoid}.item-name{overflow-wrap:anywhere}.item-detail{text-align:right;font-variant-numeric:tabular-nums}.total{font-size:1.08em}.foot{font-size:${width===58?'7.5':'8.5'}pt;line-height:1.15;margin-top:1mm}
  </style></head><body><div class="sep double"></div><div class="center heading"><div class="brand">${e(r.storeName)}</div><div>Добро пожаловать!</div><div>${saleDocumentTitle(r.number)}</div></div>
  ${r.currencyNotice?`<div class="center">${e(r.currencyNotice)}</div>`:''}<div class="ticket"><strong>№ ${e(r.number)}</strong><time>${e(receiptDate(r.at))}</time></div>
  ${buyer?`<div class="buyer">Покупатель: ${e(buyer)}</div>`:''}<div class="sep"></div>

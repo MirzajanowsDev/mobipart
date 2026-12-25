@@ -70,7 +70,7 @@ export function ReturnCheckout({store,items,busy,blocked,error,onClose,onConfirm
      </Card>
      <Card>
       <Title>Товары к возврату</Title>
-      {items.map(item=><Row key={item.product.id} title={item.product.name} value={String(item.qty)}/>)}
+      {items.map(item=><View key={item.product.id} style={styles.documentLine}><Row title={item.product.name} value={String(item.qty)}/></View>)}
      </Card>
      {quote&&<Card>
       <Row title="Сумма возврата со скидкой" value={format(quote.amount)}/>

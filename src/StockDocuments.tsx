@@ -1,10 +1,13 @@
-import React,{useState} from 'react';
-import {Alert,Modal,Platform,Pressable,Text,View} from 'react-native';
-import {day,money,type Command,type Product,type Store,type Supplier} from './domain';
+import React,{useEffect,useMemo,useState} from 'react';
+import {Alert,Modal,Platform,Pressable,ScrollView,TextInput,View} from 'react-native';
+import {Text} from './InterfaceTypography';
+import {day,money,transferPriceLabel,type Command,type Product,type Store,type Supplier} from './domain';
 import {DateTimeField} from './DateTimeField';
 import {useCurrencyDisplay} from './CurrencyDisplay';
 import {ActionMenu,Button,Card,Field,Label,Row,Title,useTheme} from './ui';
-import {transferSource,type IncomingTransfer} from './branchTransfers';
+import {karaBranchId} from './branchSelection';
+import {ProductPhoto} from './ProductPhoto';
+import {listStagedTransferPhotos,loadTransferProductOptions,stagedTransferPhoto,transferAmount,transferSource,transferTermsLabel,type IncomingTransfer,type TransferProductOptions} from './branchTransfers';
 
 type Save=(command:Command)=>Promise<boolean>;
 
@@ -109,17 +112,160 @@ export function SupplierPanel({store,busy,onSave}:{store:Store;busy:boolean;onSa
  </>;
 }
 
-export function IncomingTransfersPanel({transfers,canAccept,busy,onSave,onRefresh}:{transfers:IncomingTransfer[];canAccept:boolean;busy:boolean;onSave:Save;onRefresh:()=>void}){
+export function IncomingTransfersPanel({transfers,products,canAccept,busy,onSave,onRefresh,accepted,onClose}:{transfers:IncomingTransfer[];products:Product[];canAccept:boolean;busy:boolean;onSave:Save;onRefresh:()=>void;accepted?:IncomingTransfer;onClose?:()=>void}){
  const [preview,setPreview]=useState('');
- return <Card><Title>Входящие передачи</Title>
+ const [submitting,setSubmitting]=useState(false),[error,setError]=useState('');
+ const [restoring,setRestoring]=useState('');
+ const [priceEdits,setPriceEdits]=useState<Record<string,Partial<Record<'price'|'dealerPrice',string>>>>({});
+ const {C,styles}=useTheme();
+ const {format}=useCurrencyDisplay();
+ const transfer=accepted??transfers.find(row=>row.id===preview);
+ const close=()=>{if(accepted)onClose?.();else setPreview('');};
+ const productById=useMemo(()=>new Map(products.map(product=>[product.id,product])),[products]);
+ const [matchState,setMatchState]=useState<{id:string;options?:TransferProductOptions;failed?:boolean}>();
+ const [matchRevision,setMatchRevision]=useState(0);
+ const matchOptions=transfer&&matchState?.id===transfer.id?matchState.options:undefined;
+ const matchFailed=transfer&&matchState?.id===transfer.id&&matchState.failed;
+ const needsMatchCheck=!!transfer&&canAccept&&!accepted&&!transfer.returnNumber;
+ function receiptProduct(id:string){
+  return productById.get(matchOptions?.[id]?.targetId??id);
+ }
+ const hasArchived=transfer?.lines.some(line=>receiptProduct(line.productId)?.archived);
+ const canEditPrices=canAccept&&transfer?.from===karaBranchId;
+ const total=transfer&&transferAmount(transfer.lines);
+ const transferId=transfer?.id;
+ const [photoSlots,setPhotoSlots]=useState<{id:string;positions:number[]}>();
+ const [shownPhoto,setShownPhoto]=useState<{id:string;position:number;uri?:string;failed?:boolean}>();
+ useEffect(()=>{
+  if(!transferId||!canAccept)return;
+  let active=true;
+  void listStagedTransferPhotos(transferId).then(positions=>{
+   if(active)setPhotoSlots({id:transferId,positions});
+  }).catch(()=>{});
+  return ()=>{active=false;};
+ },[transferId,canAccept]);
+
+ useEffect(()=>{
+  if(!transferId||!needsMatchCheck)return;
+  let active=true;
+  setMatchState({id:transferId});
+  void loadTransferProductOptions(transferId).then(options=>{
+   if(active)setMatchState({id:transferId,options});
+  }).catch(()=>{if(active)setMatchState({id:transferId,failed:true});});
+  return ()=>{active=false;};
+ },[transferId,needsMatchCheck,matchRevision]);
+
+ async function showPhoto(id:string,position:number){
+  setShownPhoto({id,position});
+  try{
+   const uri=await stagedTransferPhoto(id,position);
+   setShownPhoto(current=>current?.id===id&&current.position===position?{id,position,uri}:current);
+  }catch{
+   setShownPhoto(current=>current?.id===id&&current.position===position?{id,position,failed:true}:current);
+  }
+ }
+
+ async function accept(recoverPhotos=false){
+  if(!transfer||submitting||busy||restoring||hasArchived||!canAccept||needsMatchCheck&&!matchOptions)return;
+  setSubmitting(true);setError('');
+  try{
+   const catalogPrices=canEditPrices&&!recoverPhotos?transfer.lines.flatMap(line=>{
+    const edit=priceEdits[line.productId];
+    const price=edit?.price?.trim(),dealerPrice=edit?.dealerPrice?.trim();
+    try{
+     return price||dealerPrice?[{productId:line.productId,...(price?{price:money(price)}:{}),...(dealerPrice?{dealerPrice:money(dealerPrice)}:{})}]:[];
+    }catch{throw Error(line.name+': укажите цену в сомах, максимум два знака после запятой.');}
+   }):[];
+   if(accepted&&!recoverPhotos&&!catalogPrices.length){close();return;}
+   if(await onSave({type:accepted?'branchTransferRestoreDetails':'branchTransferAccept',transferId:transfer.id,...(recoverPhotos?{restorePhotos:true}:{}),...(catalogPrices.length?{catalogPrices}:{})}))close();
+   else setError('Не удалось сохранить передачу. Проверьте сообщение и повторите.');
+  }catch(e){setError(e instanceof Error?e.message:String(e));}
+  finally{setSubmitting(false);}
+ }
+
+ async function restore(product:Product){
+  if(busy||submitting||restoring||!canAccept)return;
+  setRestoring(product.id);setError('');
+  try{
+   if(await onSave({type:'productArchive',productId:product.id,archived:false}))setMatchRevision(value=>value+1);
+   else setError('Не удалось восстановить карточку '+product.name+'.');
+  }catch(e){setError(e instanceof Error?e.message:String(e));}
+  finally{setRestoring('');}
+ }
+
+ return <>{!accepted&&<Card><Title>Входящие передачи</Title>
   <Button secondary disabled={busy} title="Обновить список" onPress={onRefresh}/>
   {!transfers.length&&<Label>Новых передач нет.</Label>}
-  {transfers.map(transfer=><View key={transfer.id} style={{gap:8}}>
-   <Row title={transfer.number} sub={transfer.lines.length+' поз. · '+transferSource(transfer.from)} value={preview===transfer.id?'Свернуть':'Посмотреть товары'} onPress={()=>setPreview(preview===transfer.id?'':transfer.id)}/>
-   {preview===transfer.id&&<>
-    {transfer.lines.map(line=><Row key={line.productId} title={line.name} value={line.qty+' '+(line.unit||'шт.')}/>)}
-    {canAccept&&<Button title="Принять товары на склад" disabled={busy} onPress={()=>void onSave({type:'branchTransferAccept',transferId:transfer.id})}/>}
-   </>}
+  {transfers.map(row=><View key={row.id} style={{gap:6}}>
+   <Row title={row.number} sub={row.lines.length+' поз. · '+transferSource(row.from)+' · '+(row.goodsPaid!=null?'Расчёт товаром':transferTermsLabel(row.onCredit))}/>
+   <Button secondary title={'Предпросмотр · '+row.number} onPress={()=>{setError('');setPriceEdits({});setPreview(row.id);}}/>
   </View>)}
- </Card>;
+  </Card>}
+  {transfer&&<Modal visible animationType="fade" onRequestClose={()=>{if(!submitting)close();}}>
+   <View style={{flex:1,backgroundColor:C.bg,paddingTop:12,paddingBottom:8}}>
+    <View style={{flex:1,width:'100%',maxWidth:920,alignSelf:'center'}}>
+     <View style={{flexDirection:'row',gap:10,paddingHorizontal:16,paddingVertical:8,justifyContent:'space-between',alignItems:'center'}}>
+      <View style={{flexShrink:1}}><Title>{accepted?'Принятая передача':'Предпросмотр приёмки'}</Title><Label>{transfer.number} · {transferSource(transfer.from)}</Label>{transfer.returnNumber&&<Label>Возврат по передаче {transfer.returnNumber}</Label>}</View>
+
+      <Pressable accessibilityRole="button" accessibilityLabel="Закрыть предпросмотр" disabled={submitting} onPress={close} style={{width:44,height:44,alignItems:"center",justifyContent:"center"}}><Text style={{fontSize:24,color:C.muted}}>×</Text></Pressable>
+     </View>
+     <ScrollView style={{flex:1}} keyboardShouldPersistTaps="handled" contentContainerStyle={{paddingHorizontal:12,paddingBottom:10}}>
+      <View style={{gap:10}}>{transfer.lines.map((line,index)=>{
+       const product=receiptProduct(line.productId);
+       const archived=product?.archived?product:undefined;
+       const edit=priceEdits[line.productId];
+       const selectedPhoto=shownPhoto?.id===transfer.id&&shownPhoto.position===index+1?shownPhoto:undefined;
+       const hasStagedPhoto=photoSlots?.id===transfer.id&&photoSlots.positions.includes(index+1);
+       const photo=selectedPhoto?.uri??product?.photoUri;
+       const expired=archived?.archivedAt&&Date.now()-Date.parse(archived.archivedAt)>=30*86400000;
+       return <View key={line.productId} style={styles.documentLine}>
+        <View style={{flexDirection:'row',alignItems:'center',gap:8}}>
+         {photo&&<ProductPhoto uri={photo} name={line.name} size={64} fit="contain"/>}
+         <View style={{flex:1,minWidth:0,gap:2}}>
+          <Text style={styles.bold}>{line.name}</Text>
+          <Label>{canEditPrices?'Закупочная: ':line.transferUnitPrice===undefined?'':transferPriceLabel(line.transferPriceTier)+': '}{line.transferUnitPrice===undefined?'по документу':format(line.transferUnitPrice)+' за ед.'}</Label>
+         </View>
+         <Text style={[styles.bold,{color:C.green}]}>{line.qty} {line.unit||'шт.'}</Text>
+        </View>
+        {hasStagedPhoto&&!product?.photoUri&&!selectedPhoto?.uri&&<Button secondary title={selectedPhoto&&!selectedPhoto.failed?'Загружаем фото…':'Фото · '+line.name}
+         disabled={!!selectedPhoto&&!selectedPhoto.failed} onPress={()=>void showPhoto(transfer.id,index+1)}/>}
+        {selectedPhoto?.failed&&<Label>Фото не загрузилось. Нажмите ещё раз.</Label>}
+        {canEditPrices&&<View style={{flexDirection:'row',gap:8}}>
+         {([['price','Оптовая'],['dealerPrice','Дилерская']] as const).map(([key,label])=>
+          <View key={key} style={{flex:1,minWidth:0,gap:3}}>
+           <Label>{label}, сом</Label>
+           <TextInput accessibilityLabel={label+' цена, сом · '+line.name} keyboardType="decimal-pad" editable={!busy&&!submitting}
+            style={[styles.input,{minHeight:38,paddingHorizontal:8,paddingVertical:4,fontSize:16}]}
+            value={edit?.[key]??(product?String((product[key]??0)/100):'')}
+            onChangeText={value=>setPriceEdits(current=>({...current,[line.productId]:{...current[line.productId],[key]:value}}))}/>
+          </View>)}
+        </View>}
+        {archived&&<>
+         <Label>Карточка в корзине каталога · {archived.article?archived.article+' · ':''}Остаток {archived.stock} {archived.unit||'шт.'}</Label>
+         {expired?<Label>Срок восстановления карточки истёк.</Label>:canAccept&&
+          <Button secondary title={restoring===archived.id?'Восстанавливаем…':'Восстановить карточку '+archived.name}
+           disabled={busy||submitting||!!restoring} onPress={()=>void restore(archived)}/>}
+        </>}
+       </View>;
+      })}</View>
+     </ScrollView>
+     <View style={styles.formFooter}>
+      {transfer.goodsPaid!=null?<Row title="В погашение долга Оша" value={format(transfer.goodsPaid)}/>:
+       <Label>{transfer.onCredit?'В долг · начислится при приёмке':transferTermsLabel(false)}</Label>}
+      {!!transfer.goodsCredit&&<Row title="Долг Кара-Суу перед Ошем" value={format(transfer.goodsCredit)}/>}
+      <View style={{flexDirection:"row",justifyContent:"space-between",alignItems:"center",gap:8}}><Text style={styles.bold}>Итого</Text><Text style={[styles.bold,{color:C.green}]}>{total===undefined?'Нет всех цен':format(total)}</Text></View>
+      {!!error&&<Label>{error}</Label>}
+      {needsMatchCheck&&!matchOptions&&<>
+       <Label>{matchFailed?'Не удалось проверить карточки для приёмки.':'Проверяем карточки товаров…'}</Label>
+       {matchFailed&&
+        <Button secondary title="Обновить карточки" disabled={busy||submitting} onPress={()=>{onRefresh();setMatchRevision(value=>value+1);}}/>}
+      </>}
+      {hasArchived&&<Label>Восстановите карточки из корзины, чтобы принять передачу.</Label>}
+      {accepted&&canAccept&&<Button secondary title="Восстановить фото" disabled={busy||submitting} onPress={()=>void accept(true)}/>}
+      {canAccept&&(!accepted||canEditPrices)&&<Button title={submitting?'Сохраняем…':accepted?'Сохранить цены':'Принять товары на склад'} disabled={busy||submitting||!!restoring||!!hasArchived||needsMatchCheck&&!matchOptions} onPress={()=>void accept()}/>}
+     </View>
+    </View>
+   </View>
+  </Modal>}
+ </>;
 }

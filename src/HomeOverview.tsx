@@ -1,5 +1,6 @@
 import React,{useMemo} from 'react';
-import {Pressable,Text,View} from 'react-native';
+import {Pressable,View} from 'react-native';
+import {Text} from './InterfaceTypography';
 import {empty,reportPeriodBounds,storeReport,type Store} from './domain';
 import {salesByDay} from './salesChart';
 import {useCurrencyDisplay} from './CurrencyDisplay';

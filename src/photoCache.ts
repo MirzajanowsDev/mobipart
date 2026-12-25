@@ -8,6 +8,21 @@ function acquire(key:string,photo:CachedPhoto){
  photo.users++;let released=false;
  return {uri:photo.uri,release:()=>{if(released)return;released=true;if(--photo.users===0){if(ready.get(key)===photo)ready.delete(key);releasePhoto(photo.uri);}}};
 }
+export async function localProductPhoto(uri:string,accountId:string):Promise<{uri:string;release:()=>void}>{
+ if(/^(data:image\/|blob:|file:\/\/)/i.test(uri))return {uri,release:()=>{}};
+ if(!uri.startsWith('storage://'))throw Error('Фото недоступно локально');
+ const started=generation;
+ const key=await digestStringAsync(CryptoDigestAlgorithm.SHA256,accountId+':'+uri);
+ if(started!==generation)throw Error('Фото недоступно локально');
+ const saved=ready.get(key);
+ if(saved?.expires===Infinity)return acquire(key,saved);
+ const local=await readPhoto(key);
+ if(!local)throw Error('Фото недоступно локально');
+ if(started!==generation){releasePhoto(local);throw Error('Фото недоступно локально');}
+ let released=false;
+ return {uri:local,release:()=>{if(!released){released=true;releasePhoto(local);}}};
+}
+
 export async function cachedProductPhoto(uri:string):Promise<{uri:string;release:()=>void}>{
  if(!uri.startsWith('storage://'))return {uri,release:()=>{}};
  const {data:{session}}=await supabase.auth.getSession();if(!session)throw Error('Войдите в аккаунт');

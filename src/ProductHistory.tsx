@@ -1,5 +1,6 @@
 import React,{useCallback,useEffect,useMemo,useState} from 'react';
-import {ActivityIndicator,Modal,Pressable,ScrollView,Text,View} from 'react-native';
+import {ActivityIndicator,Modal,Pressable,ScrollView,View} from 'react-native';
+import {Text} from './InterfaceTypography';
 import {type Product,type Store} from './domain';
 import {activityActor,activityValue} from './activity';
 import {useCurrencyDisplay} from './CurrencyDisplay';

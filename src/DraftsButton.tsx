@@ -1,5 +1,6 @@
 import React,{useState} from 'react';
-import {Modal,Pressable,ScrollView,Text,View} from 'react-native';
+import {Modal,Pressable,ScrollView,View} from 'react-native';
+import {Text} from './InterfaceTypography';
 import {SafeAreaProvider,SafeAreaView} from 'react-native-safe-area-context';
 import {type Store} from './domain';
 import {Button,Card,Icon,Label,Title,useTheme} from './ui';

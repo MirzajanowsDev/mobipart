@@ -24,7 +24,7 @@ test('Существующие коды сохраняются; слишком �
 });
 test('Этикетка 40 × 20 мм вмещает цену и читаемый штрихкод без названия',()=>{
  const size={width:40,height:20},svg=productLabelSVG(product,size);
- assert.match(svg,/viewBox="0 0 320 160"/);assert.match(svg,/1 250 сом/);assert.doesNotMatch(svg,/Термометр/);
+ assert.match(svg,/viewBox="0 0 320 160"/);assert.match(svg,/1 250 сом/);assert.doesNotMatch(svg,/Термометр|ACC-001/);
  const bars=[...svg.matchAll(/<rect x="(\d+)" y="(\d+)" width="(\d+)" height="(\d+)"/g)];assert.ok(bars.length>20);
  for(const bar of bars){const [x,y,w,h]=bar.slice(1).map(Number);assert.ok(x>=22&&x+w<=298);assert.equal(w%2,0);assert.ok(h>=64);assert.ok(y+h<140);}
  assert.match(productLabelsHTML(product,size,2),/@page\{size:40mm 20mm;margin:0/);
@@ -36,20 +36,6 @@ test('Каждая копия занимает отдельную этикетк
 
 test('Этикетка сохраняет выбранную валюту и не печатает неизвестную цену',()=>{
  assert.match(productLabelSVG({...product,priceText:'14,20 $'},{width:40,height:20}),/14,20 \$/);
- assert.throws(()=>productLabelSVG({...product,priceText:''},{width:40,height:20}),/цену товара/);
+ assert.throws(()=>productLabelSVG({...product,priceText:''},{width:40,height:20}),/оптовую цену/);
  assert.match(productLabelSVG({...product,priceText:'0 сом'},{width:40,height:20}),/0 сом/);
-});
-
-test('этикетка 40 × 20 мм содержит цену, артикул и штрихкод и печатается отдельными страницами',()=>{
- const size={width:40,height:20};
- const svg=productLabelSVG({...product,article:'КР-42&7'},size);
- assert.match(svg,/width="40mm" height="20mm"/);
- assert.match(svg,/>1 250 сом<\/text>/);
- assert.match(svg,/>Арт\. КР-42&amp;7<\/text>/);
- assert.match(svg,/>2000000000015<\/text>/);
- assert.match(svg,/<g shape-rendering="crispEdges"><rect/);
- assert.match(productLabelSVG({...product,article:undefined},size),/>Арт\. —<\/text>/);
- const html=productLabelsHTML(product,size,2);
- assert.match(html,/@page\{size:40mm 20mm;margin:0/);
- assert.equal((html.match(/<section class="label">/g)||[]).length,2);
 });

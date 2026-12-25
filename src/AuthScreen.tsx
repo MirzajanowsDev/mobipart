@@ -1,5 +1,6 @@
 import React,{useState} from 'react';
-import {ActivityIndicator,KeyboardAvoidingView,Platform,ScrollView,Text,useWindowDimensions,View} from 'react-native';
+import {ActivityIndicator,KeyboardAvoidingView,Platform,ScrollView,useWindowDimensions,View} from 'react-native';
+import {Text} from './InterfaceTypography';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import {StoreBrand} from './StoreBrand';
 import {normalizeLogin,validLogin} from './login';

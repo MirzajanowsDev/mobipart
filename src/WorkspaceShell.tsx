@@ -1,6 +1,7 @@
 import type {Branch} from './branches';
 import React,{useState} from 'react';
-import {Image,Platform,Pressable,ScrollView,Text,useWindowDimensions,View} from 'react-native';
+import {Image,Platform,Pressable,ScrollView,useWindowDimensions,View} from 'react-native';
+import {Text} from './InterfaceTypography';
 import {design} from './designTokens';
 import {Icon,useTheme} from './ui';
 

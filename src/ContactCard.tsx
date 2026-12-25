@@ -1,5 +1,6 @@
 import React from 'react';
-import {Pressable,Text,View} from 'react-native';
+import {Pressable,View} from 'react-native';
+import {Text} from './InterfaceTypography';
 import {type Contact} from './domain';
 import {ActionMenu,Card,Icon,Label,useTheme} from './ui';
 

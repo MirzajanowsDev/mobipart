@@ -1,5 +1,6 @@
 import React,{useCallback,useEffect,useRef,useState} from 'react';
-import {Animated,Platform,Pressable,Text,View} from 'react-native';
+import {Animated,Platform,Pressable,View} from 'react-native';
+import {Text} from './InterfaceTypography';
 import {useEventListener} from 'expo';
 import {useVideoPlayer,VideoView} from 'expo-video';
 

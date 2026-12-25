@@ -6,6 +6,7 @@ let selectedBranch: string | undefined;
 export function selectedBranchId(){return selectedBranch;}
 export function selectBranchId(id: string | undefined){selectedBranch=id;}
 export const branchFetch: typeof fetch = (input, init) => {
+ if(process.env.EXPO_PUBLIC_MOBIPART_DEMO==='1')return Promise.resolve(new Response(JSON.stringify({message:'Интеграция доступна в рабочей CRM.'}),{status:400,headers:{'Content-Type':'application/json'}}));
  const requestUrl=String(input instanceof Request?input.url:input);
  const headers=new Headers(init?.headers);
  if(selectedBranch&&requestUrl.includes('/rest/v1/'))headers.set('x-mobipart-branch',branchMode==='combined'&&requestUrl.includes('zgeltaghwswpquyxlpcu')&&selectedBranch===oshBranchId?primaryOshBranchId:selectedBranch);

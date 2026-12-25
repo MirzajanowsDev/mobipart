@@ -1,7 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {parseProductFile,prepareProductImport} from '../src/productImport.ts';
-import {apply,empty,type Product} from '../src/domain.ts';
+import {importPriceComparison,receiptPriceHistory,parseProductFile,prepareProductImport,prepareSelectedProductImport,productImportMatches} from '../src/productImport.ts';
+import {prepareReceiptImport,receiptQuote} from '../src/receiptQuote.ts';
+import {apply,empty,type Movement,type Product} from '../src/domain.ts';
 import {defaultCatalogCategories} from '../src/catalogView.ts';
 test('import reads rows, keeps repeated text articles and skips invalid quantities',async()=>{
  const csv='Категория,Название,Артикул,Шт колво\nКабель,Провод,0001,2\nНовая,Товар,ABC,4\nКабель,Повтор,abc,5\nКабель,Ошибка,E,-1';
@@ -19,6 +20,68 @@ test('import preserves all price tiers and defaults missing stock and prices to 
  const {accepted,issues}=prepareProductImport(rows,defaultCatalogCategories);
  assert.deepEqual(issues,[]);
  assert.deepEqual(accepted.map(({stock,cost,price,dealerPrice})=>[stock,cost,price,dealerPrice]),[[0,1250,1500,1400],[0,0,0,0]]);
+});
+
+test('preview saves edited included rows and imports repeated articles as separate products',async()=>{
+ const csv='Категория;Название;Артикул\nЛишняя;Исключён;NEW\nКабель;Правка;NEW\nКабель;Дубликат;OLD\nКабель;Удалён;DEL';
+ const rows=await parseProductFile('goods.csv',new TextEncoder().encode(csv).buffer);
+ const existing:Product={id:'existing',name:'Провод',article:'old',category:'Кабель',code:'',stock:1,cost:100,price:200,minimum:0};
+ const result=prepareSelectedProductImport([
+  {...rows[0],included:false},
+  {...rows[1],included:true,name:' USB-C ',price:' 12,50 ',quantity:' 3 '},
+  {...rows[2],included:true},
+ ],defaultCatalogCategories);
+ const next=apply({...empty(),products:[existing]},{type:'productImport',products:result.accepted,categories:result.categories,expectedCategories:null},'test','2026-11-17T00:00:00Z');
+ assert.deepEqual(next.products.map(({article,name,price,stock})=>[article,name,price,stock]),[['old','Провод',200,1],['NEW','USB-C',1250,3],['OLD','Дубликат',0,0]]);
+ assert.deepEqual(result.issues,[]);
+ assert.ok(!next.catalogCategories?.some(category=>category.name==='Лишняя'));
+});
+
+test('preview compares by article first, then by unambiguous name, and finds the last receipt',()=>{
+ const product:Product={id:'old',name:'USB-C Cable',article:'ABC',category:'Кабель',code:'',stock:1,cost:500,price:800,dealerPrice:600,minimum:0};
+ const another={...product,id:'another',article:'DEF',name:'Адаптер'};
+ const find=productImportMatches([product,another]);
+ const row={row:2,category:'',name:' Адаптер ',article:' abc ',quantity:'0',cost:'7',price:'9,50',dealerPrice:'ошибка'};
+ assert.equal(find(row)?.product.id,'old');
+ assert.equal(find({name:' usb-c  cable ',article:''})?.by,'name');
+ const sameArticle={...product,id:'duplicate',name:'Другой переходник'};
+ const findRepeated=productImportMatches([product,sameArticle]);
+ assert.equal(findRepeated({name:sameArticle.name,article:product.article!})?.product.id,'duplicate');
+ assert.throws(()=>findRepeated(row,true),/Несколько товаров/);
+ assert.equal(productImportMatches([product,{...product,id:'second'}])({name:product.name,article:''}),undefined);
+ assert.deepEqual(importPriceComparison(row,product).map(({before,after})=>[before,after]),[[500,700],[800,950],[600,undefined]]);
+ const receipt:Movement={id:'receipt',at:'2026-11-11T10:00:00Z',documentNumber:'НК-00006',title:'Приёмка',kind:'purchase',stockDocument:'supplierReceipt',cash:0,revenue:0,cogs:0,expense:0,category:'Закупка',lines:[{productId:'old',name:product.name,qty:1,cost:450,price:450}]};
+ const {prices}=receiptPriceHistory([receipt,{...receipt,at:'2026-11-10T10:00:00Z',lines:[]},{...receipt,at:'2026-11-12T10:00:00Z',voided:true}]);
+ assert.deepEqual(prices.get('old'),{cost:450,invoice:receipt});
+});
+
+test('invoice import matches existing products and keeps the edited purchase price in the receipt',async()=>{
+ const csv='Название;Артикул;Количество;Цена за шт.;Оптовая цена\nКабель;K01;3;450,50;900\nБлок;B02;2;80;120';
+ const rows=await parseProductFile('invoice.csv',new TextEncoder().encode(csv).buffer,'receipt');
+ const existing:Product={id:'db-id',name:'USB-C',article:'K01',category:'Кабель',code:'',stock:1,cost:40000,price:51000,minimum:0};
+ const imported=prepareReceiptImport(rows,[existing],[],()=> 'new-id');
+ assert.deepEqual(imported.map(({product,qty,isNew,draftCost})=>[product.id,qty,isNew,draftCost]),[['db-id',3,false,'450,50'],['new-id',2,true,'80']]);
+ const quote=receiptQuote(imported,{'db-id':'430,25','new-id':'80'},false,'0');
+ assert.equal(quote.total,145075);
+ assert.equal(quote.lines[0].product,undefined);
+ assert.equal(quote.lines[1].product?.price,12000);
+ assert.throws(()=>prepareReceiptImport(rows,[existing],imported,()=> 'another'),/уже есть в накладной/);
+});
+
+test('invoice history prefers the selected supplier and preserves the fallback invoice for each product',()=>{
+ const create=(id:string,customerName:string,at:string,productId:string,cost:number,documentHidden=false):Movement=>({
+  id,customerName,at,documentHidden,title:'Приёмка',kind:'purchase',stockDocument:'supplierReceipt',
+  cash:0,revenue:0,cogs:0,expense:0,category:'Закупка',lines:[{productId,name:productId,qty:1,cost,price:cost}],
+ });
+ const first=create('1','Альфа','2026-11-20T10:00:00Z','a',100);
+ const second=create('2','Бета','2026-11-21T10:00:00Z','a',120);
+ const fallback=create('3','Бета','2026-11-22T10:00:00Z','b',300);
+ const hidden=create('4','Альфа','2026-11-23T10:00:00Z','a',999,true);
+ const {prices,lastInvoice}=receiptPriceHistory([first,second,fallback,hidden],'альфа');
+ assert.equal(lastInvoice?.id,'1');
+ assert.equal(prices.get('a')?.cost,100);
+ assert.equal(prices.get('b')?.invoice.id,'3');
+
 });
 
 test('Excel reads exact numeric prices from currency-formatted cells and keeps formatted articles',async()=>{
@@ -70,4 +133,27 @@ test('import reports the row, column and invalid values for every problem it det
  for(const detail of ['«Название»','«Количество»: «2,5»','«Закупочная цена»: «10,005»','«Оптовая цена»: «-5»'])assert.ok(message.includes(detail),detail);
  assert.ok(!message.includes('Дилерская цена'));
  await assert.rejects(()=>parseProductFile('empty.csv',new TextEncoder().encode('Название;Артикул').buffer),/После строки заголовков/);
+});
+
+test('XLSX imports photos from their anchored product rows and allows rows without photos',async()=>{
+ const {default:ExcelJS}=await import('exceljs');
+ const workbook=new ExcelJS.Workbook();
+ const sheet=workbook.addWorksheet('Товары');
+ sheet.getRow(3).values=['Название','Артикул','Фото','Количество'];
+ sheet.getRow(4).values=['Экран','A',null,2];
+ sheet.getRow(6).values=['Кабель','B',null,1];
+ sheet.getRow(7).values=['Чехол','C',null,1];
+ const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRfoAAAAASUVORK5CYII=';
+ const photoId=workbook.addImage({base64:'data:image/png;base64,'+png,extension:'png'});
+ sheet.addImage(photoId,{tl:{col:2.09,row:3.08},ext:{width:50,height:50},editAs:'oneCell'});
+ sheet.addImage(photoId,{tl:{col:1,row:6},ext:{width:20,height:20}});
+ const buffer=new Uint8Array(await workbook.xlsx.writeBuffer()).buffer;
+ const rows=await parseProductFile('goods.xlsx',buffer);
+ assert.deepEqual(rows.map(row=>[row.row,row.article,row.photo?.extension]),[[4,'A','png'],[6,'B',undefined],[7,'C',undefined]]);
+ assert.deepEqual(rows[0].photo?.bytes,new Uint8Array(Buffer.from(png,'base64')));
+ const prepared=prepareProductImport(rows.map(row=>row.photo?{...row,photoUri:'storage://photo.jpg'}:row),defaultCatalogCategories);
+ assert.deepEqual(prepared.accepted.map(({photoUri})=>photoUri),['storage://photo.jpg',undefined,undefined]);
+ const command={type:'productImport',products:prepared.accepted,categories:prepared.categories,expectedCategories:null} as const;
+ assert.deepEqual(apply(empty(),command,'test','2026-12-15T00:00:00Z').products.map(p=>p.photoUri),['storage://photo.jpg',undefined,undefined]);
+ assert.ok((await parseProductFile('goods.xlsx',buffer,'receipt')).every(row=>!row.photo));
 });

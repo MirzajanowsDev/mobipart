@@ -1,7 +1,7 @@
-import {productSearchRank} from '../src/catalogView.ts';
+import {productSearchRank,withPendingProductArchives} from '../src/catalogView.ts';
 import {test} from 'node:test';
 import {strict as a} from 'node:assert';
-import {counterColumns,orderProducts,matchesProductCategory,productCategories,readCatalogCategories,matchesCatalogCategory,matchesCatalogProduct,defaultCatalogCategories} from '../src/catalogView.ts';
+import {catalogCategoryFilter,catalogCategoryLabel,groupCatalogCategories,counterColumns,orderProducts,matchesProductCategory,productCategories,readCatalogCategories,matchesCatalogCategory,matchesCatalogProduct,defaultCatalogCategories} from '../src/catalogView.ts';
 import {frontCartEntries} from '../src/cartOrder.ts';
 
 test('category buttons select existing Russian and English product names',()=>{
@@ -39,6 +39,8 @@ test('new catalog products appear first without changing stored order',()=>{
  a.deepEqual(orderProducts(products,'newest').map(p=>p.id),['new','middle','old']);
  a.deepEqual(products.map(p=>p.id),['old','middle','new']);
  a.deepEqual(orderProducts(products,'oldest').map(p=>p.id),['old','middle','new']);
+ const named=products.map((p,i)=>({...p,name:['Galaxy A12','iPhone','galaxy A2'][i]}));
+ a.deepEqual(orderProducts(named,'alphabetical').map(p=>p.id),['new','old','middle']);
 });
 
 
@@ -86,4 +88,45 @@ test('search keeps article, name, QR-like code and numeric barcode in priority o
  a.deepEqual(ranks,ranks.slice().sort((l,r)=>l-r));
  a.ok(ranks.every((value,index)=>index===0||value>ranks[index-1]));
  a.equal(rank({name:'unrelated'}),Infinity);
+});
+
+test('part groups shorten display names and filter the same stored categories',()=>{
+ const categories=[{id:'samsung',name:'SAMSUNG CH-GLASS ЭКРАНЫ',words:['Samsung экран']},
+  {id:'redmi',name:'REDMI  WF  ЭКРАНЫ',words:['Redmi экран']},
+  {id:'glass',name:'IPHONE СТЕКЛО + OCA',words:['стекло']},
+  {id:'covers',name:'SAMSUNG ЗАДНЯЯ КРЫШКА',words:['крышка']}];
+ const groups=groupCatalogCategories(categories),screens=groups.find(g=>g.name==='Экраны')!;
+ a.deepEqual(screens.entries.map(entry=>entry.label),['Redmi WF','Samsung CH-GLASS']);
+ a.equal(catalogCategoryLabel(groups,'redmi'),'Экраны · Redmi WF');
+ a.equal(screens.entries[0].category,categories[1]);
+ const whole=catalogCategoryFilter(groups,screens.id,categories);
+ a.ok(whole({name:'Не совпадает с ключевым словом',category:'redmi wf экраны'}));
+ a.ok(whole({name:'Samsung экран A12',category:'Прочее'}));
+ a.equal(whole({name:'Samsung экран',category:categories[2].name}),false);
+ const leaf=catalogCategoryFilter(groups,'redmi',categories);
+ a.equal(leaf({name:'Samsung',category:categories[0].name}),false);
+ a.ok(leaf({name:'Редми',category:categories[1].name}));
+});
+
+test('pending archive and restore update the visible catalogue without changing the confirmed store',()=>{
+ const confirmed=empty();
+ const stamp='2026-12-08T12:00:00Z';
+ const product={id:'a',name:'USB-C',code:'',category:'Кабель',price:100,cost:50,stock:3,minimum:1};
+ const archived={...product,id:'b',archived:true,archivedAt:stamp};
+ const unchanged={...product,id:'c'};
+ confirmed.products=[product,archived,unchanged];
+ const pending=new Map([['a',{archived:true,at:stamp}],['b',{archived:false,at:stamp}]]);
+
+ const local=withPendingProductArchives(confirmed,pending);
+ a.deepEqual(local?.products.filter(item=>!item.archived).map(item=>item.id),['b','c']);
+ a.equal(local?.products[0].archivedAt,stamp);
+ a.equal(local?.products[1].archivedAt,undefined);
+ a.equal(local?.products[2],unchanged);
+ a.equal(confirmed.products[0].archived,undefined);
+ a.equal(confirmed.products[1].archivedAt,stamp);
+
+ pending.delete('a');
+ a.deepEqual(withPendingProductArchives(confirmed,pending)?.products.filter(item=>!item.archived).map(item=>item.id),['a','b','c']);
+ pending.clear();
+ a.equal(withPendingProductArchives(confirmed,pending),confirmed);
 });

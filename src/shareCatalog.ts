@@ -4,11 +4,12 @@ import {File,Paths} from 'expo-file-system';
 import {ImageManipulator,SaveFormat} from 'expo-image-manipulator';
 import {randomUUID} from 'expo-crypto';
 import type {Product} from './domain';
-import {catalogHTML,selectCatalogProducts} from './catalog';
+import {catalogHTML,prepareCatalogPhotos,selectCatalogProducts,type CatalogExportOptions,type CatalogPhoto} from './catalog';
+import {catalogExcel,catalogExcelMime} from './catalogExcel';
 import {cachedProductPhoto} from './photoCache';
 import {role} from './repository';
 
-async function embeddedPhoto(uri:string):Promise<string>{
+async function embeddedPhoto(uri:string):Promise<CatalogPhoto>{
  let source=uri;
  let downloaded:File|undefined;
  let context:ReturnType<typeof ImageManipulator.manipulate>|undefined;
@@ -34,7 +35,7 @@ async function embeddedPhoto(uri:string):Promise<string>{
   const image=await rendered.saveAsync({format:SaveFormat.JPEG,compress:.8,base64:true});
   compressed=new File(image.uri);
   if(!image.base64)throw Error('Не удалось подготовить фото');
-  return 'data:image/jpeg;base64,'+image.base64;
+  return {data:'data:image/jpeg;base64,'+image.base64,width:image.width,height:image.height};
  }finally{
   rendered?.release();context?.release();
   if(downloaded?.exists)downloaded.delete();
@@ -43,23 +44,20 @@ async function embeddedPhoto(uri:string):Promise<string>{
  }
 }
 
-export async function shareCatalog(storeName:string,products:Product[],showPrices:boolean,onProgress:(done:number,total:number)=>void){
+export async function shareCatalog(storeName:string,products:Product[],options:CatalogExportOptions,onProgress:(done:number,total:number)=>void){
  if(role()!=='admin')throw Error('Отправка каталога доступна только администратору');
  const items=selectCatalogProducts(products);
  if(!items.length)throw Error('Выберите хотя бы один товар');
- if(!await Sharing.isAvailableAsync())throw Error('Системное меню отправки PDF недоступно');
- const photos=new Map<string,string>();
- for(let i=0;i<items.length;i++){
-  const p=items[i];
-  if(p.photoUri){
-   try{photos.set(p.id,await embeddedPhoto(p.photoUri));}
-   catch{throw Error(`Не удалось подготовить фото товара «${p.name}». Проверьте подключение и фотографию товара.`);}
-  }
-  onProgress(i+1,items.length);
- }
+ if(!await Sharing.isAvailableAsync())throw Error('Системное меню отправки файлов недоступно');
+ const photos=await prepareCatalogPhotos(items,options.includePhotos,embeddedPhoto,onProgress);
  if(role()!=='admin')throw Error('Отправка каталога доступна только администратору');
- const {uri}=await Print.printToFileAsync({html:catalogHTML(storeName,items,showPrices,photos),width:595.28,height:841.89});
- const file=new File(Paths.cache,'catalog-'+(showPrices?'prices-':'no-prices-')+randomUUID()+'.pdf');
+ const file=new File(Paths.cache,'catalog-'+randomUUID()+'.'+options.format);
+ if(options.format==='xlsx'){
+  file.write(await catalogExcel(items,options,photos));
+  await Sharing.shareAsync(file.uri,{mimeType:catalogExcelMime,UTI:'org.openxmlformats.spreadsheetml.sheet',dialogTitle:'Каталог товаров'});
+  return;
+ }
+ const {uri}=await Print.printToFileAsync({html:catalogHTML(storeName,items,options,photos),width:595.28,height:841.89});
  new File(uri).move(file);
- await Sharing.shareAsync(file.uri,{mimeType:'application/pdf',UTI:'.pdf',dialogTitle:'Каталог товаров'});
+ await Sharing.shareAsync(file.uri,{mimeType:'application/pdf',UTI:'com.adobe.pdf',dialogTitle:'Каталог товаров'});
 }

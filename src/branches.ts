@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import {primarySupabase,oshSupabase} from './supabase';
 import {selectBranchId,selectedBranchId,oshBranchId,primaryOshBranchId,karaBranchId,branchMode} from './branchSelection';
 import {pendingOperations} from './repository';
+import {demoId,demoMode} from './demoStore';
 export type Branch={id:string;name:string;role:string};
 export async function getBranches():Promise<Branch[]>{
  if(branchMode!=='combined'){
@@ -20,6 +21,7 @@ export async function getBranches():Promise<Branch[]>{
  if(!branches.length)throw Error('У аккаунта нет доступного филиала');return branches;
 }
 export async function initializeBranch():Promise<Branch[]>{
+ if(demoMode){selectBranchId(demoId);return [{id:demoId,name:'Демо-магазин',role:'OWNER'}];}
  const {data:{session}}=await primarySupabase.auth.getSession();if(!session)throw Error('Войдите в аккаунт');
  const branches=await getBranches();const saved=await AsyncStorage.getItem('mobipart.branch.'+session.user.id);
  const requested=selectedBranchId()||saved;const migrated=requested===primaryOshBranchId?oshBranchId:requested;

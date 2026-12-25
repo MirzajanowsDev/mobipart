@@ -1,5 +1,6 @@
 import React,{useState} from 'react';
-import {Modal,Pressable,ScrollView,Text,View} from 'react-native';
+import {Modal,Pressable,ScrollView,View} from 'react-native';
+import {Text} from './InterfaceTypography';
 import {day,storeReport,type Movement,type ReportPeriod} from './domain';
 import {useCurrencyDisplay} from './CurrencyDisplay';
 import {DateTimeField} from './DateTimeField';
@@ -11,6 +12,10 @@ export function ReportsPanel({t,expenses,expenseBusy,onAddExpense,onEditExpense,
  const {C,styles}=useTheme();
  const [summaryWidth,setSummaryWidth]=useState(0),[expensesOpen,setExpensesOpen]=useState(false);
  const [deleteId,setDeleteId]=useState('');
+ const [receiptMethod,setReceiptMethod]=useState<'all'|'cash'|'transfer'>('all');
+ const {cash,transfer}=t.saleReceipts;
+ const received=receiptMethod==='all'?cash.received+transfer.received:t.saleReceipts[receiptMethod].received;
+ const refunded=receiptMethod==='all'?cash.refunded+transfer.refunded:t.saleReceipts[receiptMethod].refunded;
  const closeExpenses=()=>{setDeleteId('');setExpensesOpen(false);};
  const count=summaryWidth>=680?3:summaryWidth>=440?2:1;
  const metric=(title:string,value:number,sub:string,onPress?:()=>void)=>{
@@ -27,13 +32,29 @@ export function ReportsPanel({t,expenses,expenseBusy,onAddExpense,onEditExpense,
   <View style={[styles.actions,{justifyContent:'space-between'}]}><View style={styles.actions}>{([['day','День'],['week','Неделя'],['month','Месяц'],['year','Год']] as const).map(([value,label])=><Button key={value} secondary={period!==value} title={label} onPress={()=>setPeriod(value)}/>)}</View><Button secondary title="Экспорт периода CSV" onPress={onExport}/></View>
   <View style={[styles.actions,{alignItems:'flex-end'}]}><View style={{flex:1,minWidth:145}}><DateTimeField label="С даты" date={reportSince} time="00:00" showTime={false} onChange={setReportSince}/></View><View style={{flex:1,minWidth:145}}><DateTimeField label="По дату" date={reportUntil} time="00:00" showTime={false} onChange={setReportUntil}/></View></View>
   <Label>Период: {reportSince} — {reportUntil}</Label>
+  <Card>
+   <Title>Поступления от продаж</Title>
+   <View style={[styles.actions,{flexWrap:'wrap'}]}>
+    {([['all','Все'],['cash','Наличные'],['transfer','Безналичные']] as const).map(([method,label])=>
+     <Pressable key={method} accessibilityRole="button" accessibilityLabel={`Поступления: ${label}`}
+      accessibilityState={{selected:receiptMethod===method}} onPress={()=>setReceiptMethod(method)}
+      style={[styles.chip,receiptMethod===method&&styles.chipActive]}>
+      <Text style={[styles.bold,{color:receiptMethod===method?C.onAccent:C.ink}]}>{label}</Text>
+     </Pressable>
+    )}
+   </View>
+   {receiptMethod!=='transfer'&&<Row title="Получено наличными" value={format(cash.received)}/>}
+   {receiptMethod!=='cash'&&<Row title="Получено безналичными" value={format(transfer.received)}/>}
+   {refunded>0&&<Row title="Возвращено покупателям" value={format(refunded)}/>}
+   {(receiptMethod==='all'||refunded>0)&&<Row title={refunded?'Итого после возвратов':'Всего получено'} value={format(received-refunded)}/>}
+  </Card>
   <SalesLineChart data={salesDays} monthly={monthly}/>
   <View style={styles.grid}>
    {metric('3. Прибыль от продаж',t.grossProfit,'За выбранный период · до расходов')}
    {metric('4. Расход',t.expenses,'Нажмите, чтобы добавить расход или открыть историю',()=>setExpensesOpen(true))}
    {metric('5. Чистая прибыль',t.netProfit,'Прибыль от продаж − расходы за период')}
   </View>
-  <Card><Title>Прибыль за период</Title><Row title="Выручка от продаж" value={format(t.salesRevenue)}/>{t.salesOnCredit>0&&<Row title="Продано в долг за период" value={format(t.salesOnCredit)}/>}<Row title="Прибыль от продаж" value={format(t.grossProfit)}/><Row title="Минус расходы" value={format(-t.expenses)}/><Row title="Чистая прибыль" value={format(t.netProfit)}/><Label>Продажа в долг учитывается в выручке и прибыли в день продажи. Погашение долга отражается в кассе в день оплаты.</Label></Card>
+  <Card><Title>Прибыль за период</Title><Row title="Выручка от продаж" value={format(t.salesRevenue)}/><Row title="Прибыль от продаж" value={format(t.grossProfit)}/><Row title="Минус расходы" value={format(-t.expenses)}/><Row title="Чистая прибыль" value={format(t.netProfit)}/></Card>
   <Modal visible={expensesOpen} transparent animationType="fade" onRequestClose={closeExpenses}>
    <View style={styles.modalScrim}><View style={{width:'100%',maxWidth:740,alignSelf:'center',maxHeight:'94%',backgroundColor:C.white,borderRadius:16,overflow:'hidden'}}>
     <ScrollView contentContainerStyle={{padding:20,gap:16}}><View style={[styles.actions,{justifyContent:'space-between'}]}><Title>Расходы и история</Title><Button secondary title="Закрыть" onPress={closeExpenses}/></View>

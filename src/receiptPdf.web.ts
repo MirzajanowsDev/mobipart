@@ -19,13 +19,13 @@ function documentContent(element:Element):Content[]{
    if(image&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(image))return {image,fit:[58,58],alignment:'center'};
    return {
    text:catalog?Array.from(cell.childNodes,part=>part instanceof HTMLDivElement?'\n'+text(part):text(part)).join('').trim():text(cell),
-   bold:cell.tagName==='TH'||row.classList.contains('total')||row.classList.contains('balance'),
+   bold:cell.tagName==='TH'||(catalog&&cell.matches('.catalog-name'))||row.classList.contains('total')||row.classList.contains('balance'),
    ...(cell.tagName==='TH'?{fillColor:'#eef0ff'}:{}),
    alignment:cell.classList.contains('center')?'center':cell.matches('.num,.price')?'right':'left',
    };
   }));
   if(!body.length)return [];
-  const widths=catalog?(body[0].length===3?[68,'*',95]:[68,'*']):body[0].length===6?[20,'*',43,47,70,80]:body[0].length===4?['*',65,85,85]:body[0].length===3?['*',95,95]:['*',125];
+  const widths=catalog?Array.from(element.rows[0].cells,cell=>cell.matches('.catalog-photo')?68:cell.matches('.price')?122:'*'):body[0].length===6?[20,'*',43,47,70,80]:body[0].length===4?['*',65,85,85]:body[0].length===3?['*',95,95]:['*',125];
   return [{table:{headerRows:element.tHead?.rows.length??0,widths,body,dontBreakRows:true},layout:'lightHorizontalLines',margin:[0,6,0,8]}];
  }
  if(element.matches('.top,.heading'))return Array.from(element.children).flatMap(documentContent);
@@ -39,15 +39,11 @@ export async function receiptPdfFile(html:string,number:string):Promise<File>{
  const source=new DOMParser().parseFromString(html,'text/html');
  if(source.body.dataset.receiptFormat==='productLabels'){
   const size=labelSize(source.body.dataset.labelWidth||'',source.body.dataset.labelHeight||'');
-  const labels=Array.from(source.body.querySelectorAll('section.label'));
+  const width=size.width*72/25.4,height=size.height*72/25.4;
+  const labels=Array.from(source.body.querySelectorAll('section.label svg'));
   if(!labels.length||labels.length>200)throw Error('Проверьте количество этикеток.');
-  const pageSize={width:size.width*72/25.4,height:size.height*72/25.4};
-  const content=labels.map((label,index)=>{
-   const svg=label.querySelector('svg');
-   if(!svg)throw Error('Штрихкод не построен.');
-   return {svg:svg.outerHTML,...pageSize,...(index?{pageBreak:'before' as const}:{})};
-  });
-  const blob=await pdfMake.createPdf({pageSize,pageMargins:0,info:{title:source.title},content}).getBlob();
+  const content=labels.map((svg,index)=>({svg:svg.outerHTML,width,height,...(index?{pageBreak:'before' as const}:{})}));
+  const blob=await pdfMake.createPdf({pageSize:{width,height},pageMargins:0,info:{title:source.title},content}).getBlob();
   return new File([blob],number.replace(/[\\/:*?"<>|]/g,'-')+'.pdf',{type:'application/pdf'});
  }
  const content=Array.from(source.body.children).flatMap(documentContent);

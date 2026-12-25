@@ -46,3 +46,19 @@ test('после возврата нельзя отменить исходную
  a.throws(()=>apply(s,{type:'saleVoid',saleId:'sale'},'void',returnedAt),/После возврата/);a.throws(()=>apply(s,{type:'paymentVoid',paymentId:'payment',expectedMovement:s.movements[1]},'void-pay',returnedAt),/После возврата/);
  const paid=apply(s,{type:'payment',debtId:'sale-debt',amount:200},'payment2',returnedAt);a.equal(totals(paid).receivable,0);
 });
+
+test('поступления по продажам разделены по способу оплаты и дате фактического движения денег',()=>{
+ let s=sale(600);
+ s=apply(s,{type:'payment',debtId:'sale-debt',amount:700,paymentMethod:'transfer'},'transfer-in','2026-10-05T10:00:00Z');
+ s=apply(s,{type:'debt',contactId:'c',side:'receivable',amount:400,due:'2026-10-20'},'initial-debt',soldAt);
+ s=apply(s,{type:'payment',debtId:'initial-debt-debt',amount:200,paymentMethod:'transfer'},'initial-payment','2026-10-05T10:00:00Z');
+ s=apply(s,{...command(s,2),paymentMethod:'transfer'},'refund',returnedAt);
+
+ const month=storeReport(s,'2026-10-01','2026-10-31');
+ a.deepEqual(month.saleReceipts,{cash:{received:600,refunded:0},transfer:{received:700,refunded:1300}});
+ a.deepEqual(storeReport(s,'2026-10-01','2026-10-01').saleReceipts,{cash:{received:600,refunded:0},transfer:{received:0,refunded:0}});
+ a.deepEqual(storeReport(s,'2026-10-05','2026-10-05').saleReceipts,{cash:{received:0,refunded:0},transfer:{received:700,refunded:0}});
+ a.deepEqual(storeReport(s,'2026-10-10','2026-10-10').saleReceipts,{cash:{received:0,refunded:0},transfer:{received:0,refunded:1300}});
+ a.equal(month.openingDebtReceived,200);
+ a.equal(month.salesRevenue,0);
+});

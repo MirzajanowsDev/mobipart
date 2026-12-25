@@ -12,10 +12,10 @@ function compile(name,requireFn){
  return module.exports;
 }
 function cacheHarness(disk=new Map()){
- const state={user:'alice',signed:0,downloads:0,released:[]};
+ const state={user:'alice',signed:0,downloads:0,sessionReads:0,released:[]};
  const api=compile('photoCache',name=>{
   if(name==='expo-crypto')return {CryptoDigestAlgorithm:{SHA256:'sha256'},digestStringAsync:async(_,text)=>text};
-  if(name==='./supabase')return {supabase:{auth:{getSession:async()=>({data:{session:state.user?{user:{id:state.user}}:null}})},storage:{from:()=>({createSignedUrl:async uri=>{state.signed++;return {data:{signedUrl:'https://photo/'+uri}};}})}}};
+  if(name==='./supabase')return {supabase:{auth:{getSession:async()=>{state.sessionReads++;return {data:{session:state.user?{user:{id:state.user}}:null}};}},storage:{from:()=>({createSignedUrl:async uri=>{state.signed++;return {data:{signedUrl:'https://photo/'+uri}};}})}}};
   if(name==='./photoDisk')return {readPhoto:async key=>disk.get(key),writePhoto:async(key)=>{state.downloads++;const uri='local:'+key;disk.set(key,uri);return uri;},releasePhoto:uri=>state.released.push(uri),clearPhotos:async()=>disk.clear()};
   throw Error('Unexpected import '+name);
  });return {api,state,disk};
@@ -37,6 +37,21 @@ test('different accounts and changed photo paths cannot reuse another cached pho
  state.user='bob';(await api.cachedProductPhoto('storage://shop/product/old.jpg')).release();
  assert.equal(state.downloads,3);
  state.user=null;await assert.rejects(()=>api.cachedProductPhoto('storage://shop/product/old.jpg'),/Войдите/);
+});
+test('offline photo reads use only the selected account cache and never sign or download',async()=>{
+ const cachedUri='storage://shop/product/cached.jpg';
+ const disk=new Map([[('alice:'+cachedUri),'blob:cached']]);
+ const {api,state}=cacheHarness(disk);
+ const cached=await api.localProductPhoto(cachedUri,'alice');
+ assert.equal(cached.uri,'blob:cached');
+ cached.release();
+ assert.deepEqual(state.released,['blob:cached']);
+ await assert.rejects(()=>api.localProductPhoto(cachedUri,'bob'),/недоступно локально/);
+ await assert.rejects(()=>api.localProductPhoto('storage://shop/product/missing.jpg','alice'),/недоступно локально/);
+ await assert.rejects(()=>api.localProductPhoto('https://example.test/photo.jpg','alice'),/недоступно локально/);
+ assert.equal(state.sessionReads,0);
+ assert.equal(state.signed,0);
+ assert.equal(state.downloads,0);
 });
 test('native cache migrates existing photos to documents without downloading and clears both locations',async()=>{
  const files=new Map([['cache/mobipart-product-photo-cache/photo.jpg',100]]),directories=new Set(['cache/mobipart-product-photo-cache']);let downloads=0;

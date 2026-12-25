@@ -1,5 +1,6 @@
 import React from 'react';
-import {Pressable,Text,TextInput,View} from 'react-native';
+import {Pressable,View} from 'react-native';
+import {Text,TextInput} from './InterfaceTypography';
 import {Icon,Label,useTheme} from './ui';
 
 export type MenuItem={title:string;icon:string;onPress:()=>void;count?:number;detail?:string;profile?:string;keywords?:string};

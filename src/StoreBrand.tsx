@@ -1,5 +1,6 @@
 import React from 'react';
-import {Image,Text,View} from 'react-native';
+import {Image,View} from 'react-native';
+import {Text} from './InterfaceTypography';
 import {useTheme} from './ui';
 export function StoreBrand({name='Mobipart'}:{name?:string}){
  const {C}=useTheme();

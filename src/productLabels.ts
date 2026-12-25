@@ -1,7 +1,6 @@
 import JsBarcode from 'jsbarcode';
 
 export type LabelSize={width:number;height:number};
-export const productLabelSize:LabelSize={width:40,height:20};
 export type LabelProduct={name:string;article?:string;code:string;priceText:string};
 const escape=(value:unknown)=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 const dotsPerMM=203/25.4;
@@ -41,20 +40,16 @@ export function productLabelSVG(product:LabelProduct,size:LabelSize):string{
  const width=Math.round(size.width*dotsPerMM),height=Math.round(size.height*dotsPerMM),padding=Math.max(12,Math.ceil((width-76*dotsPerMM)/2));
  const module=Math.floor((width-2*padding)/(bits.length+22));
  if(module<2)throw Error('Код слишком длинный для этой этикетки. Увеличьте ширину или используйте короткий внутренний код.');
- const compact=size.height<28,verticalPadding=compact?6:padding;
- const price=product.priceText?.trim();if(!price)throw Error('Укажите цену товара перед печатью этикетки.');
- const priceFont=Math.min(compact?25:32,Math.floor((width-2*padding)/(price.length*.65)));
+ const compact=size.height<28,verticalPadding=compact?8:padding;
+ const price=product.priceText?.trim();if(!price)throw Error('Укажите оптовую цену товара перед печатью этикетки.');
+ const priceFont=Math.min(compact?28:32,Math.floor((width-2*padding)/(price.length*.65)));
  if(priceFont<14)throw Error('Цена не помещается на этикетке. Увеличьте её ширину.');
- const y=verticalPadding+priceFont;
- const article='Арт. '+(product.article?.trim()||'—');
- const articleFont=Math.min(compact?17:21,Math.floor((width-2*padding)/Array.from(article).reduce((units,char)=>units+(/[MWШЩЖЮФ@%—]/i.test(char)?1:.75),0)));
- if(articleFont<12)throw Error('Артикул не помещается на этикетке 40 × 20 мм.');
- const articleY=y+articleFont+3;
- const barTop=articleY+5,barBottom=height-verticalPadding-(compact?23:27),barHeight=barBottom-barTop;
+ const y=verticalPadding+priceFont,texts=[`<text x="${width/2}" y="${y}" font-size="${priceFont}" font-weight="600">${escape(price)}</text>`];
+ const barTop=y+7,barBottom=height-verticalPadding-(compact?23:27),barHeight=barBottom-barTop;
  if(barHeight<64)throw Error('Этикетка слишком низкая для читаемого кода. Увеличьте её высоту.');
  const x=Math.floor((width-bits.length*module)/2),bars:string[]=[];
  for(let i=0;i<bits.length;){if(bits[i]==='0'){i++;continue;}let end=i+1;while(bits[end]==='1')end++;bars.push(`<rect x="${x+i*module}" y="${barTop}" width="${(end-i)*module}" height="${barHeight}"/>`);i=end;}
- return `<svg xmlns="http://www.w3.org/2000/svg" width="${size.width}mm" height="${size.height}mm" viewBox="0 0 ${width} ${height}"><rect width="${width}" height="${height}" fill="white"/><g fill="black" font-family="Arial, sans-serif" text-anchor="middle"><text x="${width/2}" y="${y}" font-size="${priceFont}" font-weight="600">${escape(price)}</text><text x="${width/2}" y="${articleY}" font-size="${articleFont}">${escape(article)}</text><g shape-rendering="crispEdges">${bars.join('')}</g><text x="${width/2}" y="${height-verticalPadding}" font-size="${compact?18:20}">${escape(code)}</text></g></svg>`;
+ return `<svg xmlns="http://www.w3.org/2000/svg" width="${size.width}mm" height="${size.height}mm" viewBox="0 0 ${width} ${height}"><rect width="${width}" height="${height}" fill="white"/><g fill="black" font-family="Arial, sans-serif" text-anchor="middle">${texts.join('')}<g shape-rendering="crispEdges">${bars.join('')}</g><text x="${width/2}" y="${height-verticalPadding}" font-size="${compact?18:20}">${escape(code)}</text></g></svg>`;
 }
 export function productLabelsHTML(product:LabelProduct,size:LabelSize,copies:number):string{
  labelCopies(String(copies));const svg=productLabelSVG(product,size);

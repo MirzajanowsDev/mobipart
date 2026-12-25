@@ -1,5 +1,6 @@
 import React,{useState} from 'react';
-import {Pressable,Text,View} from 'react-native';
+import {Pressable,View} from 'react-native';
+import {Text} from './InterfaceTypography';
 import Svg,{Circle,G,Line,Path,Rect,Text as SvgText} from 'react-native-svg';
 import {useCurrencyDisplay} from './CurrencyDisplay';
 import type {SalesDay} from './salesChart';

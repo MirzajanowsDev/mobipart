@@ -1,5 +1,6 @@
 import React,{useState} from 'react';
-import {Alert,Text} from 'react-native';
+import {Alert} from 'react-native';
+import {Text} from './InterfaceTypography';
 import {supabase} from './supabase';
 import {Button,Card,Field,Title,useTheme} from './ui';
 export function PasswordSettings(){

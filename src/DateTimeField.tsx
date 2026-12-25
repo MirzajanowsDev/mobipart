@@ -1,5 +1,6 @@
-﻿import React,{useState} from 'react';
-import {Modal,ScrollView,Pressable,Text,TextInput,View} from 'react-native';
+import React,{useState} from 'react';
+import {Modal,ScrollView,Pressable,View} from 'react-native';
+import {Text,TextInput} from './InterfaceTypography';
 import {Button,Card,Icon,Label,useTheme} from './ui';
 
 const parseDate=(value:string)=>{const [year,month,date]=value.split('-').map(Number);return new Date(year,month-1,date,12);};

@@ -103,3 +103,5 @@ html[data-crm-theme="ios-glass"][data-crm-scheme="dark"] {
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
   html[data-crm-theme="ios-glass"] {--ios-material: var(--crm-white);--ios-settings-material:var(--crm-bg);--ios-blur:none}
 }
+
+@media (max-width:599px){[data-crm-theme^="ios-"] #crm-tab-bar [role=tab] div[dir=auto]{font-size:clamp(8px,calc(2.5vw - 2px),10px)}}

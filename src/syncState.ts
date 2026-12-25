@@ -1,8 +1,9 @@
 import type {Store} from './domain';
 
 function reuseRows<T extends {id:string|number}>(before:T[],after:T[]):T[]{
+ if(before===after)return before;
  const byId=new Map(before.map(row=>[row.id,row]));
- const rows=after.map(row=>{const previous=byId.get(row.id);return previous&&JSON.stringify(previous)===JSON.stringify(row)?previous:row;});
+ const rows=after.map(row=>{const previous=byId.get(row.id);return previous&&(previous===row||JSON.stringify(previous)===JSON.stringify(row))?previous:row;});
  return rows.length===before.length&&rows.every((row,index)=>row===before[index])?before:rows;
 }
 
