@@ -30,7 +30,8 @@ export function DebtHistory({store,accountId,branchAccount,admin,busy,onClose,on
  const cell={borderLeftWidth:1,borderLeftColor:C.line,width:moneyColumns,fontSize:compact?11:14,
   paddingHorizontal:compact?3:6,paddingVertical:10,textAlign:'right' as const,fontVariant:['tabular-nums' as const],color:C.ink};
  const rowStyle={flexDirection:'row' as const,alignItems:'stretch' as const,borderBottomWidth:1,borderBottomColor:C.line};
- const tableStyle={borderWidth:1,borderColor:C.line,borderRadius:12,overflow:'hidden' as const};
+ // Keep ScrollView's horizontal overflow so touch scrolling works on web.
+ const tableStyle={borderWidth:1,borderColor:C.line,borderRadius:12};
  const closingStyle={flexDirection:'row' as const,alignItems:'center' as const,justifyContent:'space-between' as const,
   gap:10,paddingHorizontal:14,paddingVertical:13,borderTopWidth:1,borderTopColor:C.line,backgroundColor:C.bg};
  const cellAmount=(value:number)=>mobileBranch
